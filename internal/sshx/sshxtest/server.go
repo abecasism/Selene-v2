@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"io"
 	"net"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -26,6 +27,7 @@ type Server struct {
 	// AllowedKeys: claves públicas aceptadas (authorized_keys).
 	mu          sync.Mutex
 	allowed     []ssh.PublicKey
+	conns       []net.Conn
 	ln          net.Listener
 	LastWinsize [2]uint32 // cols, rows del último window-change o pty-req
 }
@@ -104,7 +106,21 @@ func (s *Server) Authorize(t *testing.T, line string) {
 	s.mu.Unlock()
 }
 
+// DropConnections corta de golpe todas las conexiones abiertas (como una VM
+// que se apaga o una red que cae), sin cerrar ninguna sesión con ordenar.
+func (s *Server) DropConnections() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.conns {
+		c.Close()
+	}
+	s.conns = nil
+}
+
 func (s *Server) serve(nc net.Conn, cfg *ssh.ServerConfig) {
+	s.mu.Lock()
+	s.conns = append(s.conns, nc)
+	s.mu.Unlock()
 	conn, chans, reqs, err := ssh.NewServerConn(nc, cfg)
 	if err != nil {
 		nc.Close()
@@ -152,6 +168,13 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 					in := string(buf[:n])
 					if muted {
 						continue // como un prompt de contraseña: recibe teclas y no imprime nada
+					}
+					if strings.HasPrefix(in, "llenar") {
+						// llena la pantalla: para comprobar visualmente el diseño del terminal
+						for i := 1; i <= 120; i++ {
+							ch.Write([]byte("línea " + strconv.Itoa(i) + " de salida de prueba para llenar la pantalla del terminal\r\n"))
+						}
+						continue
 					}
 					if strings.HasPrefix(in, "mudo") {
 						muted = true

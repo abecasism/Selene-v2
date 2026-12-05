@@ -166,9 +166,12 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 	s.log.Info("terminal abierto", "client", id, "user", conn.User, "admin", remoteIP(r))
 	defer s.log.Info("terminal cerrado", "client", id, "user", conn.User)
 
+	// Por qué se cierra el canal: el navegador lo muestra en la barra. El
+	// primero que llama a finish fija el motivo.
 	done := make(chan struct{})
 	var once sync.Once
-	finish := func() { once.Do(func() { close(done) }) }
+	var reason string
+	finish := func(why string) { once.Do(func() { reason = why; close(done) }) }
 
 	// shell -> navegador termina cuando la sesión SSH termina
 	go func() {
@@ -176,13 +179,16 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 		var ee *ssh.ExitError
 		if err == nil || errors.As(err, &ee) || errors.Is(err, io.EOF) {
 			sendCtrl(ctrlMsg{Type: "exit"})
+			finish("exit")
+			return
 		}
-		finish()
+		// La conexión SSH con el cliente se cortó (VM apagada o suspendida, red).
+		finish("ssh")
 	}()
 
 	// navegador -> shell
 	go func() {
-		defer finish()
+		defer finish("browser")
 		for {
 			typ, data, err := ws.Read(ctx)
 			if err != nil {
@@ -192,6 +198,7 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 			touch()
 			if typ == websocket.MessageBinary {
 				if _, err := stdin.Write(data); err != nil {
+					finish("ssh")
 					return
 				}
 				continue
@@ -225,7 +232,7 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 				if !unlimited.Load() && time.Since(time.Unix(0, last.Load())) > limit {
 					s.log.Info("terminal cerrado por inactividad", "client", id, "user", conn.User)
 					sendCtrl(ctrlMsg{Type: "error", Msg: "Sesión cerrada por inactividad (" + limit.Round(time.Second).String() + " sin teclas ni salida). Puedes activar «Sin límite» antes de la próxima."})
-					finish()
+					finish("idle")
 					return
 				}
 			}
@@ -234,7 +241,7 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 
 	// pings para mantener vivo el canal a través de proxies y detectar cortes
 	go func() {
-		t := time.NewTicker(30 * time.Second)
+		t := time.NewTicker(s.termPing)
 		defer t.Stop()
 		for {
 			select {
@@ -245,15 +252,18 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 				err := ws.Ping(pctx)
 				c()
 				if err != nil {
-					finish()
+					finish("ping")
 					return
 				}
+				// Latido visible para el navegador: si deja de llegar, la página
+				// sabe que el canal murió aunque el sistema no lo haya avisado.
+				sendCtrl(ctrlMsg{Type: "hb"})
 			}
 		}
 	}()
 
 	<-done
-	ws.Close(websocket.StatusNormalClosure, "fin")
+	ws.Close(websocket.StatusNormalClosure, reason)
 }
 
 // wsWriter envía la salida del shell como mensajes binarios.

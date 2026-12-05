@@ -3,6 +3,8 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -21,6 +23,7 @@ type termSession struct {
 	ctx   context.Context
 	out   chan string // salida binaria y mensajes de control (prefijo "ctrl:")
 	dead  chan struct{}
+	err   error // por qué terminó la lectura (motivo de cierre)
 	start time.Time
 }
 
@@ -47,6 +50,7 @@ func openTerm(t *testing.T, e *env, id int64, start map[string]any) *termSession
 		for {
 			typ, data, err := c.Read(ctx)
 			if err != nil {
+				s.err = err
 				return
 			}
 			if typ == websocket.MessageText {
@@ -241,5 +245,99 @@ func TestTypingWithoutAnyOutputResetsTheDeadline(t *testing.T) {
 	}
 	if !s.closedWithin(4 * time.Second) {
 		t.Fatal("al dejar de teclear la sesión debe cerrarse")
+	}
+}
+
+func TestConnectingDoesNotFlashARedundantBanner(t *testing.T) {
+	// La barra del terminal ya dice usuario y destino: un aviso verde "Conectado a..."
+	// encima de ella solo le quita lugar al terminal.
+	e := newEnv(t)
+	e.login()
+	srv := sshxtest.New(t, "pw")
+	id := e.sshClient()
+	w := e.connect(id, srv, "pi", "pw")
+	if w.Code != http.StatusSeeOther || !strings.HasSuffix(w.Header().Get("Location"), "/terminal") {
+		t.Fatalf("%d %s", w.Code, w.Header().Get("Location"))
+	}
+	if f := flashOf(w); f != "" {
+		t.Errorf("conectar no debe dejar aviso, dejó %q", f)
+	}
+	body := e.do("GET", "/clients/"+itoa(id)+"/terminal", nil, nil).Body.String()
+	if strings.Contains(body, `class="flash`) {
+		t.Errorf("la página del terminal no debe mostrar avisos tras conectar:\n%s", body)
+	}
+	// una sola barra con usuario, destino, estado y accesos; el texto largo va en el desplegable
+	for _, want := range []string{`class="term-bar"`, "pi</b>@127.0.0.1", `id="status"`, `id="unlimited"`, `class="term-help"`, `href="/clients/` + itoa(id) + `/files"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("falta %q en la barra del terminal", want)
+		}
+	}
+	if strings.Contains(body, `class="crumb"`) || strings.Contains(body, "<h1>") {
+		t.Error("la miga de pan y el título aparte ocupaban dos filas: ahora van en la barra")
+	}
+}
+
+func closeReason(s *termSession) string {
+	var ce websocket.CloseError
+	if errors.As(s.err, &ce) {
+		return ce.Reason
+	}
+	return "sin-motivo:" + fmt.Sprint(s.err)
+}
+
+// El navegador necesita saber por qué se cerró para decírselo al usuario.
+func TestTerminalCloseReportsWhy(t *testing.T) {
+	t.Run("inactividad", func(t *testing.T) {
+		e, id := idleEnv(t, 300*time.Millisecond)
+		s := openTerm(t, e, id, map[string]any{"cols": 80, "rows": 24})
+		if !s.closedWithin(4 * time.Second) {
+			t.Fatal("debía cerrarse")
+		}
+		if r := closeReason(s); r != "idle" {
+			t.Errorf("motivo = %q, quiero idle", r)
+		}
+	})
+	t.Run("salida normal del shell", func(t *testing.T) {
+		e, id := idleEnv(t, 0)
+		s := openTerm(t, e, id, map[string]any{"cols": 80, "rows": 24, "unlimited": true})
+		s.send("exit\r")
+		if !s.closedWithin(4 * time.Second) {
+			t.Fatal("debía cerrarse")
+		}
+		if r := closeReason(s); r != "exit" {
+			t.Errorf("motivo = %q, quiero exit", r)
+		}
+	})
+	t.Run("conexion SSH cortada", func(t *testing.T) {
+		e := newEnv(t)
+		e.login()
+		srv := sshxtest.New(t, "pw")
+		id := e.connected(srv)
+		s := openTerm(t, e, id, map[string]any{"cols": 80, "rows": 24, "unlimited": true})
+		srv.DropConnections()
+		if !s.closedWithin(4 * time.Second) {
+			t.Fatal("debía cerrarse")
+		}
+		if r := closeReason(s); r != "ssh" {
+			t.Errorf("motivo = %q, quiero ssh", r)
+		}
+	})
+}
+
+// El latido permite a la página detectar un canal muerto en silencio.
+func TestTerminalSendsHeartbeat(t *testing.T) {
+	e, id := idleEnv(t, 0)
+	e.srv.termPing = 80 * time.Millisecond
+	s := openTerm(t, e, id, map[string]any{"cols": 80, "rows": 24, "unlimited": true})
+	deadline := time.After(3 * time.Second)
+	for {
+		select {
+		case m := <-s.out:
+			if strings.Contains(m, `"type":"hb"`) {
+				return
+			}
+		case <-deadline:
+			t.Fatal("no llegó ningún latido")
+		}
 	}
 }

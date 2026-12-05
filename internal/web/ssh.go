@@ -167,14 +167,14 @@ func (s *Server) sshConnect(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
 	// El destino es siempre la IP registrada del cliente, nunca un valor del formulario.
-	conn, err := s.ssh.Connect(ctx, sshx.Target{ClientID: c.ID, Host: c.IP, Port: port, User: user, Password: password, Trust: trust})
+	_, err := s.ssh.Connect(ctx, sshx.Target{ClientID: c.ID, Host: c.IP, Port: port, User: user, Password: password, Trust: trust})
 	var unk *sshx.UnknownHostKeyError
 	var chg *sshx.HostKeyChangedError
 	switch {
 	case err == nil:
 		_ = s.st.SetSSHTarget(c.ID, user, port)
 		s.log.Info("ssh conectado", "client", c.ID, "ip", c.IP, "user", user, "admin", remoteIP(r))
-		flash(w, "ok", "Conectado a "+conn.Addr+" como "+user+".")
+		// Sin aviso de "conectado": la barra del terminal ya muestra usuario y destino.
 		http.Redirect(w, r, "/clients/"+strconv.FormatInt(c.ID, 10)+"/terminal", http.StatusSeeOther)
 	case errors.As(err, &unk):
 		tok := s.pending.put(pendingConnect{clientID: c.ID, user: user, port: port, password: password, fp: unk.Fingerprint})

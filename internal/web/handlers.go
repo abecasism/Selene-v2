@@ -3,6 +3,7 @@ package web
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -233,6 +234,28 @@ func (s *Server) clientDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	s.applied(w, "Cliente eliminado.")
 	http.Redirect(w, r, "/clients", http.StatusSeeOther)
+}
+
+// clientEventsClear borra el historial de consultas de un cliente. No toca
+// reglas ni el estado del cliente, y no hace falta reaplicar el firewall.
+func (s *Server) clientEventsClear(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.fail(w, r, 404, "cliente inválido")
+		return
+	}
+	if _, err := s.st.GetClient(id); err != nil {
+		s.fail(w, r, 404, "cliente no encontrado")
+		return
+	}
+	n, err := s.st.ClearClientEvents(id)
+	if err != nil {
+		s.fail(w, r, 500, err.Error())
+		return
+	}
+	s.log.Info("historial borrado", "client", id, "eventos", n)
+	flash(w, "ok", fmt.Sprintf("Historial borrado (%d registros).", n))
+	http.Redirect(w, r, "/clients/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
 }
 
 // ruleFromForm arma una regla a partir de los campos del formulario.

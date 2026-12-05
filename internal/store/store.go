@@ -308,6 +308,16 @@ func (s *Store) PurgeEvents(before time.Time) (int64, error) {
 	return res.RowsAffected()
 }
 
+// ClearClientEvents borra todo el historial de eventos de un cliente y
+// devuelve cuántos eliminó. No toca reglas ni al cliente.
+func (s *Store) ClearClientEvents(clientID int64) (int64, error) {
+	res, err := s.db.Exec("DELETE FROM events WHERE client_id = ?", clientID)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 // ClientIDByIP devuelve el cliente que tiene esa IP (el visto más
 // recientemente si hubiera leases viejos con la misma IP).
 func (s *Store) ClientIDByIP(ip string) (int64, error) {

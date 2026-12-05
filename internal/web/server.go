@@ -43,6 +43,8 @@ type Server struct {
 	// termIdle: inactividad tras la que se cierra un terminal (0 = sin límite por
 	// defecto). Es un campo para poder acortarlo en los tests.
 	termIdle time.Duration
+	// termPing: cada cuánto se comprueba el canal del terminal y se manda el latido.
+	termPing time.Duration
 }
 
 // Close cancela las sincronizaciones en curso y libera las conexiones SSH.
@@ -66,6 +68,7 @@ func New(st *store.Store, cfg config.Config, log *slog.Logger) (*Server, error) 
 	}
 	s.ssh, s.pending, s.syncs = mgr, newPending(), newSyncState()
 	s.termIdle = time.Duration(cfg.SSH.TerminalIdleMinutes) * time.Minute
+	s.termPing = 30 * time.Second
 	if n, err := st.FailStaleRuns(time.Now()); err == nil && n > 0 {
 		log.Warn("sincronizaciones interrumpidas por un reinicio", "n", n)
 	}
@@ -126,6 +129,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /clients/{id}", s.require(s.client))
 	mux.HandleFunc("POST /clients/{id}/state", s.require(s.clientState))
 	mux.HandleFunc("POST /clients/{id}/delete", s.require(s.clientDelete))
+	mux.HandleFunc("POST /clients/{id}/events/clear", s.require(s.clientEventsClear))
 	mux.HandleFunc("POST /clients/{id}/rules", s.require(s.clientRuleAdd))
 	mux.HandleFunc("POST /clients/{id}/templates", s.require(s.clientTemplateAdd))
 	mux.HandleFunc("POST /clients/{id}/templates/{tid}/remove", s.require(s.clientTemplateRemove))

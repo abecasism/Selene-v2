@@ -72,6 +72,12 @@
   </table>
   {{else}}<p class="muted">Sin actividad registrada.</p>{{end}}
   <p><a href="/events?client={{.Client.ID}}">Ver todo en el Registro</a> (desde ahí puedes crear reglas)</p>
+  <details><summary>Borrar historial de este cliente</summary>
+    <p class="muted">Elimina todas sus consultas y conexiones registradas, para empezar de cero. No cambia sus reglas ni su estado.</p>
+    <form method="post" action="/clients/{{.Client.ID}}/events/clear">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><button class="danger">Confirmar borrado del historial</button>
+    </form>
+  </details>
 </section>
 
 <section class="card danger-zone">
