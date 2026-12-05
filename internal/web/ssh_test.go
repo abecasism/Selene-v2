@@ -443,6 +443,33 @@ func TestFilesMkdirDelete(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "nueva")); err == nil {
 		t.Fatal("vacío ya, debe borrarse")
 	}
+
+	// Borrado recursivo: solo si se pide, y sin seguir enlaces simbólicos.
+	outside := t.TempDir()
+	os.WriteFile(filepath.Join(outside, "intacto"), []byte("1"), 0o644)
+	tree := filepath.Join(dir, "arbol")
+	os.MkdirAll(filepath.Join(tree, "a", "b"), 0o755)
+	os.WriteFile(filepath.Join(tree, "a", "b", "f"), []byte("1"), 0o644)
+	os.WriteFile(filepath.Join(tree, "g"), []byte("1"), 0o644)
+	os.Symlink(outside, filepath.Join(tree, "a", "enlace"))
+	os.Symlink(filepath.Join(outside, "intacto"), filepath.Join(tree, "enlace-archivo"))
+	e.post(base+"/delete", url.Values{"dir": {dir}, "path": {tree}})
+	if _, err := os.Stat(filepath.Join(tree, "g")); err != nil {
+		t.Fatal("sin recursive=1 no debe borrar un directorio con contenido")
+	}
+	if pg := e.do("GET", base+"?path="+url.QueryEscape(dir), nil, nil).Body.String(); !strings.Contains(pg, `name="recursive"`) || !strings.Contains(pg, "todo su contenido") {
+		t.Error("la página debe avisar que se borra todo el contenido")
+	}
+	w = e.post(base+"/delete", url.Values{"dir": {dir}, "path": {tree}, "recursive": {"1"}})
+	if _, err := os.Stat(tree); err == nil {
+		t.Fatalf("recursive=1 debe borrar el árbol: flash=%q", flashOf(w))
+	}
+	if _, err := os.Stat(filepath.Join(outside, "intacto")); err != nil {
+		t.Fatal("el borrado siguió un enlace simbólico y borró fuera del árbol")
+	}
+	if w = e.post(base+"/delete", url.Values{"dir": {dir}, "path": {"/"}, "recursive": {"1"}}); !strings.Contains(flashOf(w), "inválida") {
+		t.Fatalf("'/' no debe poder borrarse ni con recursive: %q", flashOf(w))
+	}
 	w = e.post(base+"/delete", url.Values{"dir": {dir}, "path": {"/"}})
 	if !strings.Contains(flashOf(w), "inválida") {
 		t.Fatalf("'/' no debe poder borrarse: %q", flashOf(w))

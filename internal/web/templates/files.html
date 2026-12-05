@@ -24,7 +24,8 @@
         <details class="inline"><summary>Eliminar</summary>
           <form method="post" action="/clients/{{$.Client.ID}}/files/delete">
             <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="path" value="{{.Path}}"><input type="hidden" name="dir" value="{{$.Path}}">
-            <button class="danger small">Confirmar</button>
+            {{if .IsDir}}<input type="hidden" name="recursive" value="1"><p class="muted">Borra la carpeta y <b>todo su contenido</b>. No se puede deshacer.</p>{{end}}
+            <button class="danger small">Confirmar{{if .IsDir}} (carpeta completa){{end}}</button>
           </form>
         </details>
       </td>

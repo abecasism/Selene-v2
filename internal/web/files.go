@@ -506,8 +506,10 @@ func (s *Server) fileMkdir(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, filesURL(c.ID, dir), http.StatusSeeOther)
 }
 
-// fileDelete borra un archivo o un directorio vacío. No borra recursivamente:
-// vaciar un árbol entero desde un clic es demasiado fácil de lamentar.
+// fileDelete borra un archivo o un directorio. Un directorio con contenido solo
+// se borra si el formulario lo pide (recursive=1), cosa que la página hace con
+// un aviso explícito. Los enlaces simbólicos se borran como enlace, nunca se
+// siguen: no se puede salir del árbol que se está borrando.
 func (s *Server) fileDelete(w http.ResponseWriter, r *http.Request) {
 	c, conn, ok := s.needConn(w, r)
 	if !ok {
@@ -531,7 +533,14 @@ func (s *Server) fileDelete(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		flash(w, "err", "No se pudo eliminar: "+err.Error())
 	case st.IsDir():
-		if err := cl.RemoveDirectory(target); err != nil {
+		if r.PostFormValue("recursive") == "1" {
+			if err := cl.RemoveAll(target); err != nil {
+				flash(w, "err", "No se pudo eliminar la carpeta completa: "+err.Error())
+			} else {
+				s.log.Info("directorio eliminado con su contenido", "client", c.ID, "path", target, "admin", remoteIP(r))
+				flash(w, "ok", "Carpeta eliminada con todo su contenido.")
+			}
+		} else if err := cl.RemoveDirectory(target); err != nil {
 			flash(w, "err", "No se pudo eliminar el directorio (¿está vacío?): "+err.Error())
 		} else {
 			flash(w, "ok", "Directorio eliminado.")
