@@ -1,0 +1,94 @@
+{{define "content"}}
+<p class="crumb"><a href="/sync">Sincronización</a> / {{.Job.Name}}</p>
+<h1>{{.Job.Name}}</h1>
+<p><code>{{.SrcLabel}}</code> <b>→</b> <code>{{.DstLabel}}</code></p>
+{{if .Excludes}}<p class="muted">Excluye: {{range .Excludes}}<code>{{.}}</code> {{end}}</p>{{end}}
+
+{{if .Err}}<p class="flash err" role="alert">{{.Err}}{{if .NeedSSH}} <a href="/clients/{{.NeedSSH}}/ssh">Conectar por SSH</a>{{end}}</p>{{end}}
+
+{{if .Running}}
+<p class="flash warn">Este trabajo se está ejecutando: <a href="/sync/runs/{{.Running}}">ver progreso</a>.</p>
+{{else if not .Plan}}
+<form method="post" action="/sync/{{.Job.ID}}/preview">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <button class="primary">Vista previa</button>
+  <span class="muted">No modifica nada: solo calcula qué haría.</span>
+</form>
+{{end}}
+
+{{with .Plan}}
+<section class="card">
+  <h2>Vista previa</h2>
+  {{if .Stale}}<p class="flash warn" role="alert"><b>El contenido cambió desde la vista previa anterior.</b> Revisa este plan nuevo antes de ejecutar.</p>{{end}}
+  {{range .Danger}}<p class="flash err" role="alert">⚠ {{.}}</p>{{end}}
+  <p class="summary">
+    <span class="pill allow">{{.Stats.Copy}} nuevos</span>
+    <span class="pill allow">{{.Stats.Update}} a actualizar</span>
+    <span class="pill pending">{{.Stats.Mkdir}} directorios</span>
+    <span class="pill block">{{.Stats.Delete}} a borrar</span>
+    <span class="pill disabled">{{.Stats.Unchanged}} sin cambios</span>
+    {{if .Stats.Skipped}}<span class="pill disabled">{{.Stats.Skipped}} omitidos</span>{{end}}
+    <span class="muted">a transferir: {{.Bytes}}</span>
+  </p>
+
+  {{if .Warnings}}
+  <details open><summary>Avisos ({{.NWarnings}})</summary>
+    <ul class="plain">{{range .Warnings}}<li class="muted">{{.}}</li>{{end}}</ul>
+    {{if gt .NWarnings 50}}<p class="muted">… y {{sub .NWarnings 50}} más.</p>{{end}}
+  </details>
+  {{end}}
+
+  {{if .Deletes}}
+  <details open><summary><b class="bad">Se borrarán del destino ({{.Stats.Delete}})</b></summary>
+    <ul class="plain files">{{range .Deletes}}<li><code>{{.Path}}</code>{{if .IsDir}}/{{end}}</li>{{end}}</ul>
+    {{with index .More "delete"}}<p class="muted">… y {{.}} más.</p>{{end}}
+  </details>
+  {{end}}
+  {{if .Copies}}
+  <details><summary>Se copiarán o actualizarán ({{add .Stats.Copy .Stats.Update}})</summary>
+    <ul class="plain files">{{range .Copies}}<li><code>{{.Path}}</code> <span class="muted">{{.Size}}</span></li>{{end}}</ul>
+    {{with index .More "copy"}}<p class="muted">… y {{.}} más.</p>{{end}}
+  </details>
+  {{end}}
+  {{if .Mkdirs}}
+  <details><summary>Directorios a crear ({{.Stats.Mkdir}})</summary>
+    <ul class="plain files">{{range .Mkdirs}}<li><code>{{.Path}}/</code></li>{{end}}</ul>
+  </details>
+  {{end}}
+  {{if .Skips}}
+  <details><summary>Omitidos ({{.Stats.Skipped}})</summary>
+    <ul class="plain files">{{range .Skips}}<li><code>{{.Path}}</code> <span class="muted">{{.Reason}}</span></li>{{end}}</ul>
+  </details>
+  {{end}}
+
+  {{if .Changes}}
+  <form method="post" action="/sync/{{$.Job.ID}}/run" class="stack run-form">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="token" value="{{.Token}}">
+    {{if .AckDelete}}<label class="inline"><input type="checkbox" name="ack" value="1" required> Entiendo que se borrarán {{.Stats.Delete}} elementos del destino y no se pueden recuperar.</label>{{end}}
+    {{if .NeedWord}}<label>Plan peligroso: escribe <b>BORRAR</b> para confirmar <input name="word" autocomplete="off" required></label>{{end}}
+    <p><button class="{{if .NeedWord}}danger{{else}}primary{{end}}">Ejecutar sincronización</button>
+       <span class="muted">Se ejecuta exactamente este plan; si el contenido cambió, se vuelve a pedir revisión.</span></p>
+  </form>
+  {{else}}
+  <p class="flash ok">El destino ya coincide con el origen: no hay nada que hacer.</p>
+  {{end}}
+</section>
+{{end}}
+
+<section class="card">
+  <h2>Historial</h2>
+  {{if .Runs}}
+  <table>
+    <thead><tr><th>Cuándo</th><th>Estado</th><th>Resumen</th></tr></thead>
+    <tbody>{{range .Runs}}<tr><td class="nowrap"><a href="/sync/runs/{{.ID}}">{{ts .Started}}</a></td><td><span class="pill {{if eq .Status "ok"}}enabled{{else if eq .Status "running"}}pending{{else}}block{{end}}">{{.Status}}</span></td><td class="muted">{{.Summary}}</td></tr>{{end}}</tbody>
+  </table>
+  {{else}}<p class="muted">Sin ejecuciones.</p>{{end}}
+</section>
+
+<section class="card danger-zone">
+  <details><summary>Eliminar trabajo</summary>
+    <p class="muted">Solo borra la definición del trabajo y su historial; no toca ningún archivo.</p>
+    <form method="post" action="/sync/{{.Job.ID}}/delete"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="danger">Confirmar eliminación</button></form>
+  </details>
+</section>
+{{end}}

@@ -1,0 +1,19 @@
+{{define "content"}}
+<h1>Plantillas</h1>
+<p class="muted">Una plantilla es un conjunto de reglas que se asigna a varios clientes.</p>
+{{if .Templates}}
+<table>
+  <thead><tr><th>Nombre</th><th>Reglas</th><th>Clientes</th></tr></thead>
+  <tbody>{{range .Templates}}<tr><td><a href="/templates/{{.Template.ID}}">{{.Template.Name}}</a><div class="muted">{{.Template.Comment}}</div></td><td>{{.NRules}}</td><td>{{.NClients}}</td></tr>{{end}}</tbody>
+</table>
+{{else}}<p class="muted">Todavía no hay plantillas.</p>{{end}}
+<section class="card">
+  <h2>Nueva plantilla</h2>
+  <form method="post" action="/templates" class="rule-form">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input name="name" placeholder="nombre (ej. web-dev)" required maxlength="64" aria-label="Nombre">
+    <input name="comment" placeholder="descripción (opcional)" aria-label="Descripción">
+    <button class="primary">Crear</button>
+  </form>
+</section>
+{{end}}

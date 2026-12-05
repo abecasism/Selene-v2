@@ -1,0 +1,27 @@
+{{define "content"}}
+<p class="crumb"><a href="/sync">Sincronización</a> / <a href="/sync/{{.Run.JobID}}">{{.Run.JobName}}</a> / Ejecución {{.Run.ID}}</p>
+<h1>{{.Run.JobName}}</h1>
+{{template "runstatus" .Run}}
+{{end}}
+
+{{define "runstatus"}}
+<div id="runstatus" class="card"{{if .Running}} hx-get="/sync/runs/{{.ID}}/status" hx-trigger="every 1s" hx-swap="outerHTML"{{end}}>
+  <p>
+    <span class="pill {{if eq .Status "ok"}}enabled{{else if eq .Status "running"}}pending{{else}}block{{end}}">{{if eq .Status "running"}}en curso{{else if eq .Status "ok"}}terminada{{else if eq .Status "errors"}}terminada con errores{{else if eq .Status "cancelled"}}cancelada{{else}}fallida{{end}}</span>
+    <span class="muted">iniciada {{ts .Started}}{{if not .Finished.IsZero}} · terminó {{ts .Finished}}{{end}}</span>
+  </p>
+  <p><progress max="100" value="{{.Percent}}" class="bar">{{.Percent}}%</progress> <b>{{.Percent}}%</b></p>
+  {{if .Running}}
+    <p class="muted">{{.Done}} de {{.Tot}} operaciones · {{.Bytes}} de {{.TotalBytes}}{{if .Current}} · <code>{{.Current}}</code>{{end}}</p>
+    <form method="post" action="/sync/runs/{{.ID}}/cancel"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="danger">Cancelar</button></form>
+  {{else}}
+    <p>{{.Summary}}</p>
+  {{end}}
+  {{if .Errors}}
+  <details open><summary><b class="bad">Errores ({{len .Errors}}{{if .MoreErrors}}+{{.MoreErrors}}{{end}})</b></summary>
+    <ul class="plain">{{range .Errors}}<li class="muted"><code>{{.}}</code></li>{{end}}</ul>
+  </details>
+  {{end}}
+  {{if not .Running}}<p><a class="btn" href="/sync/{{.JobID}}">Volver al trabajo</a></p>{{end}}
+</div>
+{{end}}

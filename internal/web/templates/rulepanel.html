@@ -1,0 +1,39 @@
+{{define "rulepanel"}}<div class="modal" role="dialog" aria-modal="true" aria-labelledby="rp-title">
+<div class="modal-head"><h2 id="rp-title">Nueva regla</h2><button type="button" class="link" data-close aria-label="Cerrar">✕</button></div>
+<p class="muted">{{.Event.ClientLabel}} → <b>{{.Event.Target}}</b>{{if .Event.Detail}} <code>{{.Event.Detail}}</code>{{end}}<br>
+Resultado actual: {{if .Event.Event.Allowed}}permitido{{else}}bloqueado{{end}} · {{.Event.RuleDesc}}{{if gt .Event.Event.Count 1}}<br>Ocurrió <b>{{.Event.Event.Count}} veces</b> (desde {{ts .Event.Event.First}}){{end}}</p>
+{{if .Msg}}<p class="flash {{.Kind}}" role="status">{{.Msg}}</p>{{end}}
+{{if .Owners}}{{if not .Done}}
+<form id="ruleform" hx-post="/events/{{.Event.Event.ID}}/rule" hx-target="#rulepanel" class="stack">
+  <label>Aplicar a
+    <select name="owner">{{range .Owners}}<option value="{{.Value}}"{{if eq .Value $.Owner}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+  </label>
+  <label>Acción
+    <select name="action"><option value="allow"{{if eq .Action "allow"}} selected{{end}}>Permitir</option><option value="block"{{if eq .Action "block"}} selected{{end}}>Bloquear</option></select>
+  </label>
+  <label>Destino
+    <input name="pattern" value="{{.Pattern}}" list="suggest" required autocomplete="off">
+    <datalist id="suggest">{{range .Suggestions}}<option value="{{.}}">{{end}}</datalist>
+  </label>
+  <div class="two">
+    <label>Protocolo <span class="muted">(solo IP/CIDR)</span>
+      <select name="proto"><option value="">cualquiera</option><option{{if eq .Proto "tcp"}} selected{{end}}>tcp</option><option{{if eq .Proto "udp"}} selected{{end}}>udp</option></select>
+    </label>
+    <label>Puerto <input name="port" value="{{.Port}}" size="6" inputmode="numeric"></label>
+  </div>
+  <label>Comentario <input name="comment" value="{{.Comment}}"></label>
+  <div id="preview" class="preview" hx-target="this" hx-swap="innerHTML" hx-post="/events/{{.Event.Event.ID}}/preview" hx-include="#ruleform" hx-trigger="load, change from:#ruleform, keyup changed delay:400ms from:#ruleform"></div>
+  <button class="primary">Crear regla</button>
+</form>
+{{end}}{{end}}
+{{if .Done}}<p><button type="button" class="primary" data-close>Cerrar</button></p>{{end}}
+</div>{{end}}
+
+{{define "preview"}}
+{{if .Err}}<p class="flash err">{{.Err}}</p>
+{{else}}
+  <p><b>Efecto:</b> cambiaría el resultado de {{.Flips}} de los {{.Checked}} intentos recientes de los clientes alcanzados.</p>
+  {{if .Examples}}<ul class="plain">{{range .Examples}}<li>{{.Client}} → {{.Target}}: {{if .Now}}permitido{{else}}bloqueado{{end}} ⇒ <b>{{if .After}}permitido{{else}}bloqueado{{end}}</b></li>{{end}}</ul>{{end}}
+  {{if .Note}}<p class="muted">{{.Note}}</p>{{end}}
+{{end}}
+{{end}}

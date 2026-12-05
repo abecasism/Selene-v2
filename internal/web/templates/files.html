@@ -1,0 +1,73 @@
+{{define "head"}}<script src="/static/files.js" defer></script>{{end}}
+{{define "content"}}
+<p class="crumb"><a href="/clients">Clientes</a> / <a href="/clients/{{.Client.ID}}">{{clientName .Client}}</a> / Archivos</p>
+<div class="head">
+  <h1>Archivos</h1>
+  <span class="muted"><b>{{.User}}</b>@{{.Client.IP}}</span>
+  <a class="btn" href="/clients/{{.Client.ID}}/terminal">Terminal</a>
+  <a class="btn" href="/clients/{{.Client.ID}}/ssh">Conexión</a>
+  {{if ne .Path "/"}}<a class="btn" href="/clients/{{.Client.ID}}/files/zip?path={{.Path}}" title="Descarga este directorio completo en un zip">⬇ Este directorio (.zip)</a>{{end}}
+</div>
+<p class="crumbs">{{range $i, $c := .Crumbs}}{{if $i}} <span class="muted">/</span> {{end}}<a href="/clients/{{$.Client.ID}}/files?path={{$c.Path}}">{{$c.Name}}</a>{{end}}</p>
+
+<table>
+  <thead><tr><th>Nombre</th><th class="right">Tamaño</th><th>Modificado</th><th>Permisos</th><th></th></tr></thead>
+  <tbody>
+  {{if .Parent}}<tr><td colspan="5"><a href="/clients/{{.Client.ID}}/files?path={{.Parent}}">⬑ ..</a></td></tr>{{end}}
+  {{range .Entries}}
+    <tr>
+      <td>{{if .IsDir}}<a href="/clients/{{$.Client.ID}}/files?path={{.Path}}">📁 {{.Name}}/</a> <a class="zip" href="/clients/{{$.Client.ID}}/files/zip?path={{.Path}}" title="Descargar «{{.Name}}» como zip">⬇ zip</a>{{else}}<a href="/clients/{{$.Client.ID}}/files/download?path={{.Path}}">{{.Name}}</a>{{end}}{{if .IsLink}} <span class="badge">enlace</span>{{end}}</td>
+      <td class="right muted">{{if not .IsDir}}{{human .Size}}{{end}}</td>
+      <td class="muted nowrap">{{ts .Mod}}</td>
+      <td class="muted"><code>{{.Mode}}</code></td>
+      <td class="right">
+        <details class="inline"><summary>Eliminar</summary>
+          <form method="post" action="/clients/{{$.Client.ID}}/files/delete">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="path" value="{{.Path}}"><input type="hidden" name="dir" value="{{$.Path}}">
+            <button class="danger small">Confirmar</button>
+          </form>
+        </details>
+      </td>
+    </tr>
+  {{else}}<tr><td colspan="5" class="muted">Directorio vacío o ilegible.</td></tr>{{end}}
+  </tbody>
+</table>
+{{if .Truncated}}<p class="hint">Se muestran solo los primeros 5000 elementos.</p>{{end}}
+
+<div class="split">
+  <section class="card grow">
+    <h2>Subir archivos</h2>
+    <form method="post" action="/clients/{{.Client.ID}}/files/upload" enctype="multipart/form-data" class="rule-form">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="dir" value="{{.Path}}">
+      <label class="inline"><input type="checkbox" name="overwrite" value="1"> sobrescribir si existe</label>
+      <input type="file" name="file" multiple required data-max-mb="{{.MaxUploadMB}}">
+      <button class="primary">Subir a <code>{{.Path}}</code></button>
+      <span class="muted" data-summary></span>
+    </form>
+  </section>
+  <section class="card grow">
+    <h2>Subir un directorio</h2>
+    <form method="post" action="/clients/{{.Client.ID}}/files/upload" enctype="multipart/form-data" class="rule-form">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="dir" value="{{.Path}}">
+      <label class="inline"><input type="checkbox" name="overwrite" value="1"> sobrescribir si existen</label>
+      <input type="file" name="file" webkitdirectory multiple required data-max-mb="{{.MaxUploadMB}}">
+      <button class="primary">Subir el directorio a <code>{{.Path}}</code></button>
+      <span class="muted" data-summary></span>
+    </form>
+    <p class="hint">Se conserva la estructura de carpetas. Los directorios vacíos no se transmiten. Si un archivo falla, los demás siguen.</p>
+  </section>
+</div>
+<p class="hint">Máximo {{.MaxUploadMB}} MiB en total por subida. Cada archivo se escribe directamente en el cliente; si falla se descarta la parte escrita.</p>
+<section class="card">
+  <h2>Nuevo directorio</h2>
+  <form method="post" action="/clients/{{.Client.ID}}/files/mkdir" class="rule-form">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="dir" value="{{.Path}}">
+    <input name="name" placeholder="nombre" required maxlength="255" aria-label="Nombre">
+    <button>Crear</button>
+  </form>
+  <p class="hint">Eliminar solo borra archivos y directorios vacíos, nunca un árbol completo.</p>
+</section>
+<p class="hint">Los archivos y zips que descargas de un cliente son <b>no confiables</b>: ábrelos con el mismo cuidado que cualquier descarga. El zip no incluye enlaces simbólicos; lo que no se pueda incluir queda listado dentro del zip.</p>
+{{end}}

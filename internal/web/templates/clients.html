@@ -1,0 +1,33 @@
+{{define "content"}}
+<h1>Clientes</h1>
+{{if .Rows}}
+<table>
+  <thead><tr><th>Cliente</th><th>IP</th><th>Estado</th><th>Plantillas</th><th>Reglas</th><th>Visto</th><th></th></tr></thead>
+  <tbody>
+  {{range .Rows}}
+    <tr class="{{if eq (printf "%s" .Client.State) "pending"}}attn{{end}}">
+      <td><a href="/clients/{{.Client.ID}}">{{clientName .Client}}</a><div class="muted"><code>{{.Client.MAC}}</code></div></td>
+      <td><code>{{.Client.IP}}</code></td>
+      <td><span class="pill {{.Client.State}}">{{if eq (printf "%s" .Client.State) "pending"}}pendiente{{else if eq (printf "%s" .Client.State) "enabled"}}habilitado{{else}}deshabilitado{{end}}</span></td>
+      <td>{{range .Templates}}<span class="tag">{{.Name}}</span> {{else}}<span class="muted">ninguna</span>{{end}}</td>
+      <td class="muted">{{.NClient}} propias, {{.NTpl}} de plantillas</td>
+      <td class="muted">{{ago .Client.LastSeen}}</td>
+      <td class="right">
+        <form method="post" action="/clients/{{.Client.ID}}/state" class="inline">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="back" value="/clients">
+          {{if eq (printf "%s" .Client.State) "enabled"}}
+            <input type="hidden" name="state" value="disabled"><button class="danger">Deshabilitar</button>
+          {{else}}
+            <input type="hidden" name="state" value="enabled"><button class="primary">Habilitar</button>
+          {{end}}
+        </form>
+      </td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+<p class="hint">Un cliente nuevo aparece como <b>pendiente</b> y no tiene salida. Mira en el <a href="/events">Registro</a> qué intenta alcanzar, define reglas o una plantilla y luego habilítalo. Deshabilitar corta sus conexiones sin borrar sus reglas.</p>
+{{else}}
+<p class="muted">Todavía no hay clientes. Aparecerán aquí cuando una VM de desarrollo reciba una IP por DHCP.</p>
+{{end}}
+{{end}}

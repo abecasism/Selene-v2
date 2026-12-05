@@ -1,0 +1,22 @@
+{{define "head"}}<link rel="stylesheet" href="/static/xterm.css">{{end}}
+{{define "content"}}
+<p class="crumb"><a href="/clients">Clientes</a> / <a href="/clients/{{.Client.ID}}">{{clientName .Client}}</a> / Terminal</p>
+<div class="head">
+  <h1>Terminal</h1>
+  <span class="muted"><b>{{.User}}</b>@{{.Addr}}</span>
+  <span id="status" class="pill pending" role="status">conectando…</span>
+  <button id="reconnect" type="button" hidden>Reconectar</button>
+  <a class="btn" href="/clients/{{.Client.ID}}/files">Archivos</a>
+  <a class="btn" href="/clients/{{.Client.ID}}/ssh">Conexión</a>
+</div>
+<div class="term-opts">
+  <label class="inline"><input type="checkbox" id="unlimited"{{if .Unlimited}} checked{{end}}> Sin límite de inactividad en esta sesión</label>
+  <span id="idle-note" class="muted" data-minutes="{{.IdleMinutes}}"></span>
+</div>
+<div id="term" class="term" data-ws="/clients/{{.Client.ID}}/terminal/ws"></div>
+<p class="hint">«Inactividad» es no teclear <b>y</b> que el programa no imprima nada: un build o un entrenamiento que va escribiendo logs no cuenta como inactivo. Puedes activar o quitar el límite con la sesión abierta.
+<b>Si cierras o recargas esta pestaña, la sesión termina</b> y lo que corra en ella recibe SIGHUP: para trabajos largos que deban sobrevivir, lánzalos con <code>tmux</code>, <code>screen</code> o <code>nohup</code>. El portapapeles funciona con Ctrl+Shift+C / Ctrl+Shift+V.</p>
+<script src="/static/xterm.js"></script>
+<script src="/static/xterm-addon-fit.js"></script>
+<script src="/static/terminal.js"></script>
+{{end}}

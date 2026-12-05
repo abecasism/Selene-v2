@@ -1,0 +1,68 @@
+{{define "content"}}
+<p class="crumb"><a href="/clients">Clientes</a> / <a href="/clients/{{.Client.ID}}">{{clientName .Client}}</a> / Acceso SSH</p>
+<h1>Acceso SSH a {{clientName .Client}}</h1>
+<p class="muted">Se conecta a <code>{{.Client.IP}}</code> desde Macgtw. Terminal y archivos comparten la misma conexión, que se cierra sola por inactividad.</p>
+
+{{if .Changed}}
+<section class="card danger-zone">
+  <h2>⚠ La clave del host cambió</h2>
+  <p>La clave que presenta <code>{{.Client.IP}}</code> no es la que se fijó antes. Puede ser una reinstalación legítima del cliente, <b>o alguien suplantándolo</b>. No se conectó.</p>
+  <p>Fijada: <code>{{.Changed.Have}}</code><br>Recibida: <code>{{.Changed.Got}}</code></p>
+  <details><summary>Ya verifiqué que fue una reinstalación</summary>
+    <p class="muted">Compara la huella recibida con la del cliente (<code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>). Si coincide, olvida la clave fijada y vuelve a conectar para confirmar la nueva.</p>
+    <form method="post" action="/clients/{{.Client.ID}}/ssh/forget"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="danger">Olvidar la clave fijada</button></form>
+  </details>
+</section>
+{{end}}
+
+{{if .Confirm}}
+<section class="card">
+  <h2>Confirma la huella del cliente</h2>
+  <p>Es la primera vez que Selene se conecta a este cliente. Verifica que la huella coincida con la del cliente antes de confiar; así se detectan suplantaciones futuras.</p>
+  <p><code class="big">{{.Confirm.Fingerprint}}</code> <span class="muted">({{.Confirm.KeyType}})</span></p>
+  <p class="muted">En el cliente: <code>ssh-keygen -lf {{.Confirm.File}}</code></p>
+  <form method="post" action="/clients/{{.Client.ID}}/ssh/connect">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="token" value="{{.Confirm.Token}}">
+    <button class="primary">La huella coincide: confiar y conectar</button>
+  </form>
+</section>
+{{else}}
+  {{if .Err}}<p class="flash err" role="alert">{{.Err}}</p>{{end}}
+  {{if .Connected}}
+  <section class="card">
+    <h2>Conectado</h2>
+    <p>Como <b>{{.Connected.User}}</b> a <code>{{.Connected.Addr}}</code> desde {{ago .Connected.Since}}.</p>
+    <p>
+      <a class="btn primary" href="/clients/{{.Client.ID}}/terminal">Terminal</a>
+      <a class="btn" href="/clients/{{.Client.ID}}/files">Archivos</a>
+      <form method="post" action="/clients/{{.Client.ID}}/ssh/disconnect" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="danger">Desconectar</button></form>
+    </p>
+  </section>
+  {{else}}
+  <section class="card">
+    <h2>Conectar</h2>
+    <form method="post" action="/clients/{{.Client.ID}}/ssh/connect" class="stack narrow-form">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label>Usuario <input name="user" value="{{.Settings.User}}" required maxlength="64" autocomplete="off" autofocus></label>
+      <label>Puerto <input name="port" value="{{.Settings.Port}}" inputmode="numeric" size="6"></label>
+      <label>Contraseña <span class="muted">(opcional: si ya instalaste la clave de Selene, déjala vacía; no se guarda)</span>
+        <input type="password" name="password" autocomplete="off"></label>
+      <button class="primary">Conectar</button>
+    </form>
+  </section>
+  {{end}}
+{{end}}
+
+<section class="card">
+  <h2>Clave pública de Selene</h2>
+  <p class="muted">Instálala en el cliente para entrar sin contraseña (en <code>~/.ssh/authorized_keys</code> del usuario):</p>
+  <pre>{{.PubKey}}</pre>
+  {{if .Fingerprint}}
+  <p class="muted">Clave del host fijada: <code>{{.Fingerprint}}</code></p>
+  <details><summary>Olvidar la clave fijada del host</summary>
+    <p class="muted">Solo si el cliente fue reinstalado. En la próxima conexión se pedirá confirmar la huella otra vez.</p>
+    <form method="post" action="/clients/{{.Client.ID}}/ssh/forget"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="danger">Olvidar</button></form>
+  </details>
+  {{end}}
+</section>
+{{end}}

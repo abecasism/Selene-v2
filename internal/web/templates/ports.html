@@ -1,0 +1,34 @@
+{{define "content"}}
+<h1>Puertos publicados</h1>
+<p class="muted">Expone un puerto de un cliente en esta máquina (Macgtw), solo para los orígenes de administración. Equivale a <code>docker -p</code>.</p>
+{{if .Rows}}
+<table>
+  <thead><tr><th>Se accede por</th><th>Cliente</th><th>Estado</th><th></th></tr></thead>
+  <tbody>
+  {{range .Rows}}
+    <tr>
+      <td><code>{{$.PortHost}}:{{.HostPort}}</code> <span class="muted">{{.Proto}}</span></td>
+      <td><a href="/clients/{{.Client.ID}}">{{clientName .Client}}</a> <span class="muted">puerto <code>{{.ClientPort}}</code></span></td>
+      <td><span class="pill {{if .Enabled}}enabled{{else}}disabled{{end}}">{{if .Enabled}}activo{{else}}desactivado{{end}}</span></td>
+      <td class="right">
+        <form method="post" action="/ports/{{.ID}}/toggle" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="enabled" value="{{if .Enabled}}0{{else}}1{{end}}"><button>{{if .Enabled}}Desactivar{{else}}Activar{{end}}</button></form>
+        <form method="post" action="/ports/{{.ID}}/delete" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="link danger">Eliminar</button></form>
+      </td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}<p class="muted">No hay puertos publicados.</p>{{end}}
+<section class="card">
+  <h2>Publicar un puerto</h2>
+  <form method="post" action="/ports" class="rule-form">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <select name="client" aria-label="Cliente">{{range .Clients}}<option value="{{.ID}}">{{clientName .}} ({{.IP}})</option>{{end}}</select>
+    <select name="proto" aria-label="Protocolo"><option>tcp</option><option>udp</option></select>
+    <input name="client_port" placeholder="puerto del cliente" size="8" inputmode="numeric" required aria-label="Puerto del cliente">
+    <input name="host_port" placeholder="puerto en Macgtw" size="8" inputmode="numeric" required aria-label="Puerto en Macgtw">
+    <button class="primary">Publicar</button>
+  </form>
+  <p class="hint">No se pueden usar los puertos de administración de Macgtw ({{range $i, $p := .AdminTCP}}{{if $i}}, {{end}}{{$p}}{{end}}).</p>
+</section>
+{{end}}

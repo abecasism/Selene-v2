@@ -1,0 +1,41 @@
+#!/bin/sh
+# Deja esta instalación lista para CLONAR la VM Macgtw (otro ecosistema) sin
+# duplicar identidades: detiene los servicios y borra la base de datos (clientes,
+# reglas, contraseña de la UI), la clave SSH de Selene, el certificado TLS, los
+# leases de DHCP y las claves de host de sshd. Se conservan binarios, servicios
+# y /etc/selene/selene.toml.
+#
+#   selene-limpiar-para-clonar [--yes]
+#
+# Después, apaga la VM (poweroff) y clónala en VirtualBox con "Generar nuevas
+# direcciones MAC". En cada clon: hostname propio, IP propia en la red Host-Only
+# (/etc/network/interfaces), «selene-passwd» y arrancar los servicios.
+# Variable SELENE_ROOT: prefijo para probarlo sobre un directorio sin tocar el sistema.
+set -eu
+R=${SELENE_ROOT:-}
+if [ -z "$R" ]; then
+	[ "$(id -u)" = 0 ] || { echo "error: ejecuta como root" >&2; exit 1; }
+	if [ "${1:-}" != "--yes" ]; then
+		echo "Esto BORRA los clientes, reglas, contraseña de la UI, claves y certificados de esta instalación."
+		echo "Úsalo solo en la VM que vas a convertir en plantilla de clonado."
+		printf "¿Continuar? [s/N] "
+		read -r a
+		case "$a" in s|S|si|SI|y|Y) ;; *) echo "cancelado"; exit 1 ;; esac
+	fi
+	for s in selene-web dnsmasq selened; do rc-service "$s" stop >/dev/null 2>&1 || true; done
+fi
+
+rm -f "$R"/var/lib/selene/selene.db "$R"/var/lib/selene/selene.db-wal "$R"/var/lib/selene/selene.db-shm
+rm -rf "$R"/var/lib/selene/ssh "$R"/var/lib/selene/tls
+rm -f "$R"/var/lib/misc/dnsmasq.leases
+rm -f "$R"/etc/ssh/ssh_host_*
+rm -f "$R"/root/.ash_history "$R"/root/.bash_history
+
+cat <<EOT
+Identidad borrada. Pasos siguientes:
+  1. poweroff
+  2. En VirtualBox: clonar la VM con "Generar nuevas direcciones MAC de todos los adaptadores".
+  3. En el clon: cambiar el hostname (/etc/hostname), la IP de la red de gestión
+     (/etc/network/interfaces) y, si hace falta, el nombre de la Red Interna (NIC2).
+  4. selene-passwd, y arrancar: rc-service selened start && rc-service dnsmasq start && rc-service selene-web start
+EOT

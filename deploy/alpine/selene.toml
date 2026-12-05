@@ -1,0 +1,53 @@
+# /etc/selene/selene.toml
+# Configuración posterior a la instalación. Cada clave tiene su valor por
+# defecto (los de VirtualBox con redes por defecto): solo hace falta escribir
+# lo que difiera en el entorno real. Las claves desconocidas son un error.
+
+# db   = "/var/lib/selene/selene.db"
+# sock = "/run/selene.sock"
+
+[network]
+# dev_if    = "eth1"                 # red de desarrollo (Internal Network)
+# uplink_if = "eth0"                 # salida a Internet (NAT de VirtualBox)
+# mgmt_if   = "eth2"                 # gestión (Host-Only)
+# gateway   = "192.168.128.254/24"   # IP de Macgtw con prefijo en la red de desarrollo
+
+[dhcp]
+# range_start = "192.168.128.1"
+# range_end   = "192.168.128.200"
+# lease       = "12h"
+
+[admin]
+# Con web.auth = false este valor debe ser UNA sola IP (/32): sin contraseña, quien llegue controla Selene.
+# Quién puede administrar Macgtw desde la red de gestión. En VirtualBox el
+# host recibe 192.168.56.1 en la red Host-Only; las demás VMs reciben .101-.254.
+# sources = ["192.168.56.1/32"]
+# tcp     = [22, 8443]               # puertos de Macgtw abiertos a esos orígenes
+
+[dns]
+# upstream = ["10.0.2.3:53"]         # DNS del NAT de VirtualBox
+
+[log]
+# retention_days = 30
+
+[web]
+# auth = true                       # false: sin contraseña (solo para un ecosistema local; ver abajo)
+# allowed_hosts = []                # con auth = false solo se atiende por IP; nombres adicionales aquí
+# listen = ":8443"                   # el puerto debe estar en admin.tcp
+# tls_dir = "/var/lib/selene/tls"    # se genera un certificado autofirmado si no existe
+
+# max_upload_mb = 512               # tamaño total máximo de una subida (archivos o un directorio entero)
+# max_zip_mb    = 4096              # directorio más grande que se puede descargar como zip
+
+[ssh]
+# dir          = "/var/lib/selene/ssh"   # clave SSH de Selene (la pública se instala en los clientes)
+# idle_minutes = 15                      # una conexión SSH sin uso se cierra a los N minutos (0 = nunca)
+# terminal_idle_minutes = 30             # un terminal sin actividad (teclas ni salida) se cierra a los N minutos (0 = sin límite).
+#                                        # En la página del terminal se puede quitar o poner el límite por sesión.
+
+[sync]
+# Carpeta compartida con el host, montada en Macgtw (en VirtualBox: una Carpeta
+# Compartida; en Alpine hace falta virtualbox-guest-additions y
+# "mount -t vboxsf <nombre> /mnt/host"). Vacío = sin sincronización con el host.
+# host_dir     = "/mnt/host"   # basta el driver vboxsf del kernel (ver ARCHITECTURE.md), no los guest additions completos
+# strict_names = true     # el host es Windows: nombres válidos y sin distinguir mayúsculas

@@ -1,0 +1,4 @@
+#!/bin/sh
+# dnsmasq lo llama (como el usuario "selene", ver scriptuser) con:
+#   selene-dhcp-hook add|old|del|init MAC IP [HOST]
+exec /usr/local/bin/selened hook "$@"

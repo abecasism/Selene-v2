@@ -1,0 +1,13 @@
+{{define "events_rows"}}{{range .Rows}}
+<tr>
+  <td class="muted nowrap">{{ts .Event.TS}}{{if gt .Event.Count 1}}<div class="sub"><span class="count" title="Veces que ocurrió, desde {{ts .Event.First}}">×{{.Event.Count}}</span> desde {{ts .Event.First}}</div>{{end}}</td>
+  <td><a href="/clients/{{.Event.ClientID}}">{{.ClientLabel}}</a></td>
+  <td>{{if .Target}}<span class="badge">{{if eq .Event.Source "dns"}}DNS{{else}}conexión{{end}}</span> {{.Target}}{{else}}<span class="muted">-</span>{{end}}{{if .Detail}}<div class="muted"><code>{{.Detail}}</code></div>{{end}}<div class="muted sub">{{.RuleDesc}}</div></td>
+  <td class="nowrap">
+    <span class="pill {{if .Event.Allowed}}allow{{else}}block{{end}}">{{if .Event.Allowed}}permitido{{else}}bloqueado{{end}}</span>
+    {{if .Event.Allowed}}<button class="small danger" hx-get="/events/{{.Event.ID}}/rule" hx-target="#rulepanel">Bloquear</button>{{else}}<button class="small primary" hx-get="/events/{{.Event.ID}}/rule" hx-target="#rulepanel">Permitir</button>{{end}}
+  </td>
+</tr>
+{{else}}
+<tr><td colspan="4" class="muted">Sin eventos con estos filtros.</td></tr>
+{{end}}{{end}}

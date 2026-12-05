@@ -1,0 +1,28 @@
+{{define "head"}}<script src="/static/events.js" defer></script>{{end}}
+{{define "content"}}
+<h1>Registro</h1>
+<form method="get" action="/events" class="filters">
+  <select name="client" aria-label="Cliente"><option value="">todos los clientes</option>{{range .Clients}}<option value="{{.ID}}"{{if eq64 .ID $.Filter.Client}} selected{{end}}>{{clientName .}}</option>{{end}}</select>
+  <select name="result" aria-label="Resultado">
+    <option value="all"{{if eq .Filter.Result "all"}} selected{{end}}>todo</option>
+    <option value="blocked"{{if eq .Filter.Result "blocked"}} selected{{end}}>solo bloqueados</option>
+    <option value="allowed"{{if eq .Filter.Result "allowed"}} selected{{end}}>solo permitidos</option>
+  </select>
+  <select name="since" aria-label="Período">
+    <option value="1h"{{if eq .Filter.Since "1h"}} selected{{end}}>última hora</option>
+    <option value="24h"{{if eq .Filter.Since "24h"}} selected{{end}}>24 horas</option>
+    <option value="7d"{{if eq .Filter.Since "7d"}} selected{{end}}>7 días</option>
+    <option value="all"{{if eq .Filter.Since "all"}} selected{{end}}>todo</option>
+  </select>
+  <input type="search" name="q" value="{{.Filter.Q}}" placeholder="dominio o IP" aria-label="Buscar">
+  <button>Filtrar</button>
+</form>
+<table class="events">
+  <thead><tr><th>Hora</th><th>Cliente</th><th>Destino</th><th>Resultado</th></tr></thead>
+  <tbody id="rows" hx-get="/events/rows?{{.Query}}" hx-trigger="every 5s, refreshEvents from:body" hx-swap="innerHTML">
+    {{template "events_rows" .}}
+  </tbody>
+</table>
+<div id="rulepanel" class="overlay" aria-live="polite"></div>
+<p class="hint">Elige <b>Permitir</b> o <b>Bloquear</b> en una fila para crear una regla a partir de ese tráfico. Se actualiza solo cada 5 segundos. Las conexiones repetidas en pocos segundos se muestran una vez.</p>
+{{end}}

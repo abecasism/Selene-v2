@@ -1,0 +1,53 @@
+{{define "content"}}
+<h1>Sincronización de directorios</h1>
+<p class="muted">Copia lo nuevo o modificado del <b>origen</b> al <b>destino</b> y <b>borra del destino lo que no existe en el origen</b>. Siempre se muestra una vista previa antes de ejecutar. Puede ser entre dos directorios de un cliente o entre un cliente y el host, en cualquier sentido.</p>
+
+{{if .Jobs}}
+<table>
+  <thead><tr><th>Trabajo</th><th>Origen</th><th></th><th>Destino</th><th>Última ejecución</th></tr></thead>
+  <tbody>
+  {{range .Jobs}}
+    <tr>
+      <td><a href="/sync/{{.Job.ID}}">{{.Job.Name}}</a></td>
+      <td><code>{{.SrcLabel}}</code></td>
+      <td class="muted">→</td>
+      <td><code>{{.DstLabel}}</code></td>
+      <td>{{if .Last}}<a href="/sync/runs/{{.Last.ID}}"><span class="pill {{if eq .Last.Status "ok"}}enabled{{else if eq .Last.Status "running"}}pending{{else}}block{{end}}">{{.Last.Status}}</span></a> <span class="muted">{{ago .Last.Started}}</span>{{else}}<span class="muted">nunca</span>{{end}}</td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}<p class="muted">Todavía no hay trabajos.</p>{{end}}
+
+<section class="card">
+  <h2>Nuevo trabajo</h2>
+  {{if .Err}}<p class="flash err" role="alert">{{.Err}}</p>{{end}}
+  <form method="post" action="/sync" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Nombre <input name="name" value="{{index .Form "name"}}" required maxlength="64" placeholder="ej. proyecto a host"></label>
+    <fieldset>
+      <legend>Origen</legend>
+      <div class="two">
+        <label>Tipo <select name="src_kind"><option value="client"{{if ne (index .Form "src_kind") "host"}} selected{{end}}>directorio de un cliente</option><option value="host"{{if eq (index .Form "src_kind") "host"}} selected{{end}}>carpeta compartida con el host</option></select></label>
+        <label>Cliente <select name="src_client">{{range .Clients}}<option value="{{.ID}}"{{if eq (printf "%d" .ID) (index $.Form "src_client")}} selected{{end}}>{{clientName .}}</option>{{end}}</select></label>
+      </div>
+      <label>Ruta <input name="src_path" value="{{index .Form "src_path"}}" placeholder="/home/pi/proyecto  (si es el host: relativa a la carpeta compartida)" required></label>
+    </fieldset>
+    <fieldset>
+      <legend>Destino <span class="muted">(se modifica y se borra lo que sobre)</span></legend>
+      <div class="two">
+        <label>Tipo <select name="dst_kind"><option value="client"{{if ne (index .Form "dst_kind") "host"}} selected{{end}}>directorio de un cliente</option><option value="host"{{if eq (index .Form "dst_kind") "host"}} selected{{end}}>carpeta compartida con el host</option></select></label>
+        <label>Cliente <select name="dst_client">{{range .Clients}}<option value="{{.ID}}"{{if eq (printf "%d" .ID) (index $.Form "dst_client")}} selected{{end}}>{{clientName .}}</option>{{end}}</select></label>
+      </div>
+      <label>Ruta <input name="dst_path" value="{{index .Form "dst_path"}}" placeholder="/home/pi/copia  (si es el host: relativa a la carpeta compartida)" required></label>
+    </fieldset>
+    <label>Excluir <span class="muted">(un nombre o patrón por línea; no se copian ni se borran del destino)</span>
+      <textarea name="excludes" rows="3" placeholder="node_modules&#10;.git&#10;*.log">{{index .Form "excludes"}}</textarea></label>
+    <button class="primary">Crear trabajo</button>
+  </form>
+  <p class="hint">
+    {{if .HostDir}}Carpeta compartida con el host: <code>{{.HostDir}}</code>. Lo que se sincroniza con el host queda dentro de ella.{{else}}No hay carpeta compartida con el host configurada (<code>sync.host_dir</code>): solo se puede sincronizar entre directorios de clientes.{{end}}
+    No se sincronizan enlaces simbólicos ni archivos especiales.
+  </p>
+</section>
+{{end}}

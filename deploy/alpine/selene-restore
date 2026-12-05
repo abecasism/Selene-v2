@@ -1,0 +1,76 @@
+#!/bin/sh
+# Restaura un respaldo hecho con selene-backup.
+#
+#   selene-restore archivo.tar.gz [--yes]
+#
+# Antes de reemplazar nada guarda un respaldo de lo actual en /root, detiene los
+# servicios, restaura base, configuración, clave SSH y certificado, y los arranca.
+set -eu
+[ "$(id -u)" = 0 ] || { echo "error: ejecuta como root" >&2; exit 1; }
+F=${1:-}
+[ -n "$F" ] && [ -f "$F" ] || { echo "uso: selene-restore archivo.tar.gz [--yes]" >&2; exit 1; }
+
+# El archivo debe ser un respaldo de Selene y no traer nada más. La validación no
+# puede depender de qué tar haya: el de BusyBox "sanea" por su cuenta los nombres
+# (quita «../» y «/» iniciales y solo avisa por stderr), así que se comprueba
+# también ese aviso, y sobre todo una lista blanca de entradas de primer nivel.
+ERR=$(tar -tzf "$F" 2>&1 >/dev/null || true)
+LIST=$(tar -tzf "$F" 2>/dev/null) || { echo "error: no es un .tar.gz válido" >&2; exit 1; }
+if echo "$ERR" | grep -qiE "removing leading|eliminando"; then
+	echo "error: el archivo trae rutas absolutas o con «..»: se rechaza" >&2; exit 1
+fi
+BAD=$(echo "$LIST" | awk '
+	{ n = $0; sub(/^\.\//, "", n); if (n == "" || n == ".") next }
+	n ~ /^\//                     { print $0; next }
+	{ split(n, p, "/"); top = p[1]
+	  if (top != "selene.db" && top != "etc-selene" && top != "ssh" && top != "tls") { print $0; next }
+	  for (i in p) if (p[i] == "..") { print $0; next } }')
+if [ -n "$BAD" ]; then
+	echo "error: el archivo contiene entradas que un respaldo de Selene no tiene (rutas absolutas, «..» o nombres ajenos):" >&2
+	echo "$BAD" | head -3 | sed 's/^/  /' >&2
+	exit 1
+fi
+echo "$LIST" | grep -qx './selene.db' || { echo "error: no contiene selene.db: no es un respaldo de selene-backup" >&2; exit 1; }
+
+if [ "${2:-}" != "--yes" ]; then
+	echo "Esto REEMPLAZA la base de datos, la configuración, la clave SSH y el certificado actuales"
+	echo "por los de $F. Antes se guarda un respaldo de lo actual en /root."
+	printf "¿Continuar? [s/N] "
+	read -r a
+	case "$a" in s|S|si|SI|y|Y) ;; *) echo "cancelado"; exit 1 ;; esac
+fi
+
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT INT TERM
+tar -C "$T" -xzf "$F"
+[ -f "$T/selene.db" ] || { echo "error: selene.db no se extrajo" >&2; exit 1; }
+# Segunda capa: tras extraer, solo puede haber entradas conocidas en el primer nivel.
+for e in "$T"/* "$T"/.[!.]*; do
+	[ -e "$e" ] || continue
+	case "$(basename "$e")" in selene.db|etc-selene|ssh|tls) ;; *) echo "error: entrada inesperada «$(basename "$e")» en el respaldo" >&2; exit 1 ;; esac
+done
+
+SAFE=/root/selene-antes-de-restaurar-$(date +%Y%m%d-%H%M%S).tar.gz
+if /usr/local/sbin/selene-backup "$SAFE" >/dev/null 2>&1; then
+	echo "respaldo de lo actual: $SAFE"
+else
+	echo "aviso: no se pudo respaldar lo actual (¿primera instalación?); se continúa"
+fi
+
+for s in selene-web dnsmasq selened; do rc-service "$s" stop >/dev/null 2>&1 || true; done
+
+install -o selene -g selene -m 0640 "$T/selene.db" /var/lib/selene/selene.db
+rm -f /var/lib/selene/selene.db-wal /var/lib/selene/selene.db-shm
+for d in ssh tls; do
+	if [ -d "$T/$d" ]; then
+		rm -rf "/var/lib/selene/$d"
+		cp -a "$T/$d" "/var/lib/selene/$d"
+	fi
+done
+[ -f "$T/etc-selene/selene.toml" ] && install -o root -g selene -m 0640 "$T/etc-selene/selene.toml" /etc/selene/selene.toml
+chown -R selene:selene /var/lib/selene
+chmod 700 /var/lib/selene/ssh /var/lib/selene/tls 2>/dev/null || true
+
+/usr/local/bin/selened check >/dev/null || echo "aviso: selened check informa problemas; revísalos con: selened check"
+for s in selened dnsmasq selene-web; do rc-service "$s" start; done
+echo "restaurado desde $F"

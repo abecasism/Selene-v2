@@ -1,0 +1,85 @@
+{{define "content"}}
+<p class="crumb"><a href="/clients">Clientes</a> / {{clientName .Client}}</p>
+<div class="head">
+  <h1>{{clientName .Client}}</h1>
+  <span class="pill {{.Client.State}}">{{if eq (printf "%s" .Client.State) "pending"}}pendiente{{else if eq (printf "%s" .Client.State) "enabled"}}habilitado{{else}}deshabilitado{{end}}</span>
+  <form method="post" action="/clients/{{.Client.ID}}/state" class="inline">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="back" value="/clients/{{.Client.ID}}">
+    {{if eq (printf "%s" .Client.State) "enabled"}}
+      <input type="hidden" name="state" value="disabled"><button class="danger">Deshabilitar (emergencia)</button>
+    {{else}}
+      <input type="hidden" name="state" value="enabled"><button class="primary">Habilitar</button>
+    {{end}}
+  </form>
+</div>
+<p class="muted">IP <code>{{.Client.IP}}</code> · MAC <code>{{.Client.MAC}}</code> · visto {{ago .Client.LastSeen}}</p>
+
+<section class="card">
+  <h2>Plantillas</h2>
+  {{range .Templates}}
+    <form method="post" action="/clients/{{$.Client.ID}}/templates/{{.ID}}/remove" class="inline tagform">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <a class="tag" href="/templates/{{.ID}}">{{.Name}}</a><button class="link danger" title="Quitar plantilla">✕</button>
+    </form>
+  {{else}}<span class="muted">Ninguna asignada.</span>{{end}}
+  {{if .Available}}
+  <form method="post" action="/clients/{{.Client.ID}}/templates" class="rule-form">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <select name="template_id" aria-label="Plantilla">{{range .Available}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>
+    <button>Asignar</button>
+  </form>
+  {{end}}
+  {{range .TplRules}}
+    <details><summary>Reglas de la plantilla <b>{{.Template.Name}}</b> ({{len .Rules}})</summary>
+      <ul class="plain">{{range .Rules}}<li><span class="pill {{.Action}}">{{.Action}}</span> <code>{{ruleText .}}</code></li>{{else}}<li class="muted">sin reglas</li>{{end}}</ul>
+    </details>
+  {{end}}
+</section>
+
+<section class="card">
+  <h2>Reglas propias del cliente</h2>
+  <p class="muted">Tienen prioridad sobre las de sus plantillas. Sin ninguna regla aplicable, el tráfico se bloquea.</p>
+  {{template "rulelist" .}}
+  {{template "ruleform" .}}
+</section>
+
+<section class="card">
+  <h2>Acceso SSH</h2>
+  <p><a class="btn primary" href="/clients/{{.Client.ID}}/ssh">Conectar por SSH</a>
+     <a class="btn" href="/clients/{{.Client.ID}}/terminal">Terminal</a>
+     <a class="btn" href="/clients/{{.Client.ID}}/files">Archivos (SFTP)</a></p>
+</section>
+
+<section class="card">
+  <h2>Puertos publicados</h2>
+  {{if .Ports}}
+  <ul class="plain">{{range .Ports}}<li><code>{{$.PortHost}}:{{.HostPort}}</code> → <code>{{.ClientPort}}/{{.Proto}}</code> {{if not .Enabled}}<span class="muted">(desactivado)</span>{{end}}</li>{{end}}</ul>
+  {{else}}<p class="muted">Ninguno.</p>{{end}}
+  <p><a href="/ports">Administrar puertos publicados</a></p>
+</section>
+
+<section class="card">
+  <h2>Actividad reciente</h2>
+  {{if .Events}}
+  <table>
+    <thead><tr><th>Hora</th><th>Destino</th><th>Resultado</th><th>Regla</th></tr></thead>
+    <tbody>{{range .Events}}
+      <tr><td class="muted nowrap">{{ts .Event.TS}}</td>
+          <td>{{.Target}}{{if gt .Event.Count 1}} <span class="count">×{{.Event.Count}}</span>{{end}}{{if .Detail}}<div class="muted"><code>{{.Detail}}</code></div>{{end}}</td>
+          <td><span class="pill {{if .Event.Allowed}}allow{{else}}block{{end}}">{{if .Event.Allowed}}permitido{{else}}bloqueado{{end}}</span></td>
+          <td class="muted">{{.RuleDesc}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  {{else}}<p class="muted">Sin actividad registrada.</p>{{end}}
+  <p><a href="/events?client={{.Client.ID}}">Ver todo en el Registro</a> (desde ahí puedes crear reglas)</p>
+</section>
+
+<section class="card danger-zone">
+  <details><summary>Eliminar cliente</summary>
+    <p class="muted">Borra el registro y sus reglas propias. Si vuelve a pedir DHCP aparecerá de nuevo como pendiente. Solo se puede eliminar si no está habilitado.</p>
+    <form method="post" action="/clients/{{.Client.ID}}/delete">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><button class="danger">Confirmar eliminación</button>
+    </form>
+  </details>
+</section>
+{{end}}

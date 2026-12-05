@@ -1,0 +1,32 @@
+{{define "layout"}}<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false}'>
+<title>{{.Title}} · Selene</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/htmx.min.js" defer></script>
+{{block "head" .}}{{end}}
+</head>
+<body{{if .CSRF}} hx-headers='{"X-CSRF-Token":"{{.CSRF}}"}'{{end}}>
+{{if .CSRF}}
+<header class="top">
+  <a class="brand" href="/clients">Selene</a>
+  <nav>
+    <a href="/clients"{{if eq .Active "clients"}} class="on"{{end}}>Clientes{{if .Pending}} <span class="pill warn" title="Clientes pendientes de habilitar">{{.Pending}}</span>{{end}}</a>
+    <a href="/events"{{if eq .Active "events"}} class="on"{{end}}>Registro</a>
+    <a href="/templates"{{if eq .Active "templates"}} class="on"{{end}}>Plantillas</a>
+    <a href="/sync"{{if eq .Active "sync"}} class="on"{{end}}>Sincronización</a>
+    <a href="/ports"{{if eq .Active "ports"}} class="on"{{end}}>Puertos</a>
+  </nav>
+  {{if not .AuthOff}}<form method="post" action="/logout" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">Salir</button></form>{{end}}
+</header>
+{{if .AuthOff}}<div class="banner" role="note">Autenticación desactivada (<code>web.auth = false</code>): cualquiera que llegue a esta página controla Selene. Solo se atienden peticiones por IP.</div>{{end}}
+{{end}}
+<main>
+{{if .Flash}}<div class="flash {{.FlashKind}}" role="status">{{.Flash}}</div>{{end}}
+{{template "content" .}}
+</main>
+</body>
+</html>{{end}}

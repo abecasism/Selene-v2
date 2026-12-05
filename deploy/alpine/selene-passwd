@@ -1,0 +1,3 @@
+#!/bin/sh
+# Define la contraseña de administración como el usuario "selene".
+exec su-exec selene /usr/local/bin/selene-web set-password "$@"

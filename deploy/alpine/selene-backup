@@ -1,0 +1,28 @@
+#!/bin/sh
+# Respaldo completo de Selene en un .tar.gz: base de datos (instantánea
+# consistente, segura con los servicios en marcha), configuración, clave SSH de
+# Selene y certificado TLS.
+#
+#   selene-backup [archivo.tar.gz]
+#
+# El archivo contiene secretos (la clave SSH con la que Selene entra a los
+# clientes y el hash de la contraseña de la UI): guárdalo como tal.
+set -eu
+[ "$(id -u)" = 0 ] || { echo "error: ejecuta como root" >&2; exit 1; }
+OUT=${1:-/root/selene-respaldo-$(date +%Y%m%d-%H%M%S).tar.gz}
+[ -e "$OUT" ] && { echo "error: $OUT ya existe; no se sobrescribe" >&2; exit 1; }
+
+umask 077
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT INT TERM
+mkdir "$T/pkg"
+# selened corre como "selene" y debe poder escribir el volcado aquí.
+chown selene:selene "$T" "$T/pkg"
+su-exec selene /usr/local/bin/selened ctl backup "$T/pkg/selene.db" >/dev/null
+cp -a /etc/selene "$T/pkg/etc-selene"
+[ -d /var/lib/selene/ssh ] && cp -a /var/lib/selene/ssh "$T/pkg/ssh"
+[ -d /var/lib/selene/tls ] && cp -a /var/lib/selene/tls "$T/pkg/tls"
+tar -C "$T/pkg" -czf "$OUT" .
+chmod 600 "$OUT"
+echo "respaldo: $OUT ($(du -h "$OUT" | cut -f1))"
+echo "Contiene la clave SSH de Selene y el hash de la contraseña: guárdalo en un lugar seguro."

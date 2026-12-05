@@ -1,0 +1,4 @@
+#!/bin/sh
+# Administración por CLI como el usuario "selene" (no como root): así los
+# archivos de la base de datos no quedan con dueño root.
+exec su-exec selene /usr/local/bin/selened ctl "$@"

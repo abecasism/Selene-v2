@@ -1,0 +1,22 @@
+{{define "content"}}
+<p class="crumb"><a href="/templates">Plantillas</a> / {{.Template.Name}}</p>
+<h1>{{.Template.Name}}</h1>
+<p class="muted">{{.Template.Comment}}</p>
+<section class="card">
+  <h2>Reglas</h2>
+  {{template "rulelist" .}}
+  {{template "ruleform" .}}
+</section>
+<section class="card">
+  <h2>Clientes que la usan</h2>
+  {{range .Clients}}<a class="tag" href="/clients/{{.ID}}">{{clientName .}}</a> {{else}}<span class="muted">Ninguno. Asígnala desde la página de un cliente.</span>{{end}}
+</section>
+<section class="card danger-zone">
+  <details><summary>Eliminar plantilla</summary>
+    <p class="muted">Se quita de todos los clientes que la usan y se pierden sus reglas.</p>
+    <form method="post" action="/templates/{{.Template.ID}}/delete">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><button class="danger">Confirmar eliminación</button>
+    </form>
+  </details>
+</section>
+{{end}}

@@ -1,0 +1,34 @@
+#!/sbin/openrc-run
+# /etc/init.d/selened
+description="Selene: firewall, DNS con política y registro de Macgtw"
+
+supervisor=supervise-daemon
+command=/usr/local/bin/selened
+command_args="run"
+command_user="selene:selene"
+# Sin root: solo las capacidades de red que necesita (reglas nftables y conntrack,
+# NFLOG, y el puerto 53) y sin poder ganar más privilegios.
+capabilities="^cap_net_admin,^cap_net_bind_service,^cap_net_raw"
+no_new_privs="yes"
+respawn_delay=2
+respawn_max=0
+output_logger="logger -t selened -p daemon.info"
+error_logger="logger -t selened -p daemon.err"
+pidfile=/run/selened.pid
+
+depend() {
+	need net
+	use logger
+	after nftables sysctl
+	before dnsmasq selene-web
+}
+
+start_pre() {
+	checkpath -d -o selene:selene -m 0750 /run/selene /var/lib/selene
+	# Falla con un mensaje claro si falta una interfaz, la IP, nft o ip_forward.
+	out=$(/usr/local/bin/selened check 2>&1) || {
+		eerror "selened no puede arrancar en este sistema:"
+		echo "$out" | while IFS= read -r l; do eerror "  $l"; done
+		return 1
+	}
+}
