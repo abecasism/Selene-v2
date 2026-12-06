@@ -3,17 +3,12 @@ package web
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
-	"golang.org/x/crypto/ssh"
 
 	"selene/internal/store"
 )
@@ -29,11 +24,12 @@ const terminalIdleFallback = 30 * time.Minute
 
 type terminalPage struct {
 	base
-	Client      store.Client
-	User        string
-	Addr        string
-	IdleMinutes int  // límite configurado (con la casilla sin marcar)
-	Unlimited   bool // estado inicial de la casilla «Sin límite»
+	Client          store.Client
+	User            string
+	Addr            string
+	DetachedMinutes int  // cuánto sobrevive la sesión sin página (0 = nada)
+	IdleMinutes     int  // límite configurado (con la casilla sin marcar)
+	Unlimited       bool // estado inicial de la casilla «Sin límite»
 }
 
 // idleLimit devuelve la inactividad que cierra un terminal cuando no es «sin límite».
@@ -51,7 +47,7 @@ func (s *Server) terminal(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Security-Policy", terminalCSP)
 	s.render(w, "terminal", terminalPage{base: s.base(r, w, "Terminal "+c.IP, "clients"), Client: c, User: conn.User, Addr: conn.Addr,
-		IdleMinutes: int(s.idleLimit() / time.Minute), Unlimited: s.termIdle == 0})
+		DetachedMinutes: int(s.termDetach / time.Minute), IdleMinutes: int(s.idleLimit() / time.Minute), Unlimited: s.termIdle == 0})
 }
 
 // wsOrigin exige un Origin presente y del mismo host: un websocket no está
@@ -71,6 +67,16 @@ type ctrlMsg struct {
 	Msg  string `json:"msg,omitempty"`
 	// Unlimited (start y keepalive): declara la sesión sin límite de inactividad.
 	Unlimited *bool `json:"unlimited,omitempty"`
+	// Session (start): identificador de la sesión que la página quiere
+	// reenganchar; vacío = sesión efímera que termina con el canal.
+	Session string `json:"session,omitempty"`
+	// Resumed (attached): true si se reengancharon a una sesión que ya existía.
+	Resumed *bool `json:"resumed,omitempty"`
+	// Take (start): retomar el terminal con ese número (desde la lista de
+	// sesiones). Slot y Sid (attached): a qué terminal quedó conectada la página.
+	Take int    `json:"take,omitempty"`
+	Slot int    `json:"slot,omitempty"`
+	Sid  string `json:"sid,omitempty"`
 }
 
 func clampSize(v, def int) int {
@@ -108,15 +114,9 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 	ws.SetReadLimit(1 << 16)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
+	att := &termAttach{ws: ws, ctx: ctx, gone: make(chan struct{})}
 
-	sendCtrl := func(m ctrlMsg) {
-		b, _ := json.Marshal(m)
-		wctx, c := context.WithTimeout(ctx, 5*time.Second)
-		defer c()
-		_ = ws.Write(wctx, websocket.MessageText, b)
-	}
-
-	// El primer mensaje fija el tamaño inicial del terminal.
+	// El primer mensaje fija el tamaño inicial y qué sesión se quiere.
 	rctx, rc2 := context.WithTimeout(ctx, 15*time.Second)
 	typ, data, err := ws.Read(rctx)
 	rc2()
@@ -127,78 +127,30 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 	}
 	cols, rows := clampSize(start.Cols, 80), clampSize(start.Rows, 24)
 
-	sess, err := conn.NewSession()
+	ts, resumed, err := s.openTermSession(conn, id, start, rows, cols)
 	if err != nil {
-		sendCtrl(ctrlMsg{Type: "error", Msg: "No se pudo abrir la sesión: " + err.Error()})
+		att.ctrl(ctrlMsg{Type: "error", Msg: err.Error()})
 		ws.Close(websocket.StatusInternalError, "sesión")
 		return
 	}
-	defer sess.Close()
-	if err := sess.RequestPty("xterm-256color", rows, cols, ssh.TerminalModes{ssh.ECHO: 1, ssh.TTY_OP_ISPEED: 38400, ssh.TTY_OP_OSPEED: 38400}); err != nil {
-		sendCtrl(ctrlMsg{Type: "error", Msg: "El cliente no permitió un terminal: " + err.Error()})
-		ws.Close(websocket.StatusInternalError, "pty")
-		return
+	if resumed {
+		_ = ts.sess.WindowChange(rows, cols) // fuerza el redibujado del programa
 	}
-	stdin, err := sess.StdinPipe()
-	if err != nil {
-		return
-	}
-	// Inactividad = ni teclas ni salida del programa: un build o un entrenamiento
-	// que va imprimiendo no está inactivo. «Sin límite» se puede declarar al
-	// abrir y cambiar con la sesión abierta.
-	var unlimited atomic.Bool
-	unlimited.Store(s.termIdle == 0)
-	if start.Unlimited != nil {
-		unlimited.Store(*start.Unlimited)
-	}
-	var last atomic.Int64
-	touch := func() { last.Store(time.Now().UnixNano()) }
-	touch()
-	out := wsWriter{ctx: ctx, ws: ws, touch: touch}
-	sess.Stdout, sess.Stderr = out, out
-	if err := sess.Shell(); err != nil {
-		sendCtrl(ctrlMsg{Type: "error", Msg: "No se pudo iniciar el shell: " + err.Error()})
-		ws.Close(websocket.StatusInternalError, "shell")
-		return
-	}
-	release := conn.Acquire()
-	defer release()
-	s.log.Info("terminal abierto", "client", id, "user", conn.User, "admin", remoteIP(r))
-	defer s.log.Info("terminal cerrado", "client", id, "user", conn.User)
-
-	// Por qué se cierra el canal: el navegador lo muestra en la barra. El
-	// primero que llama a finish fija el motivo.
-	done := make(chan struct{})
-	var once sync.Once
-	var reason string
-	finish := func(why string) { once.Do(func() { reason = why; close(done) }) }
-
-	// shell -> navegador termina cuando la sesión SSH termina
-	go func() {
-		err := sess.Wait()
-		var ee *ssh.ExitError
-		if err == nil || errors.As(err, &ee) || errors.Is(err, io.EOF) {
-			sendCtrl(ctrlMsg{Type: "exit"})
-			finish("exit")
-			return
-		}
-		// La conexión SSH con el cliente se cortó (VM apagada o suspendida, red).
-		finish("ssh")
-	}()
+	ts.attach(att, resumed)
 
 	// navegador -> shell
 	go func() {
-		defer finish("browser")
 		for {
 			typ, data, err := ws.Read(ctx)
 			if err != nil {
-				return // el navegador cerró o se cortó el canal
+				ts.detach(att, "browser") // el navegador cerró o se cortó el canal
+				return
 			}
 			conn.Touch()
-			touch()
+			ts.touch()
 			if typ == websocket.MessageBinary {
-				if _, err := stdin.Write(data); err != nil {
-					finish("ssh")
+				if _, err := ts.stdin.Write(data); err != nil {
+					ts.end("ssh", "")
 					return
 				}
 				continue
@@ -209,78 +161,71 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 			}
 			switch m.Type {
 			case "resize":
-				_ = sess.WindowChange(clampSize(m.Rows, 24), clampSize(m.Cols, 80))
+				_ = ts.sess.WindowChange(clampSize(m.Rows, 24), clampSize(m.Cols, 80))
 			case "keepalive":
 				if m.Unlimited != nil {
-					unlimited.Store(*m.Unlimited)
+					ts.unlimited.Store(*m.Unlimited)
 				}
 			}
 		}
 	}()
 
-	// cierre por inactividad (si la sesión no es «sin límite»)
-	go func() {
-		limit := s.idleLimit()
-		tick := min(30*time.Second, max(limit/4, 20*time.Millisecond))
-		t := time.NewTicker(tick)
-		defer t.Stop()
-		for {
-			select {
-			case <-done:
-				return
-			case <-t.C:
-				if !unlimited.Load() && time.Since(time.Unix(0, last.Load())) > limit {
-					s.log.Info("terminal cerrado por inactividad", "client", id, "user", conn.User)
-					sendCtrl(ctrlMsg{Type: "error", Msg: "Sesión cerrada por inactividad (" + limit.Round(time.Second).String() + " sin teclas ni salida). Puedes activar «Sin límite» antes de la próxima."})
-					finish("idle")
-					return
-				}
-			}
-		}
-	}()
-
-	// pings para mantener vivo el canal a través de proxies y detectar cortes
+	// pings para mantener vivo el canal a través de proxies y detectar cortes.
+	// Un corte desengancha la página; la sesión sigue viva si hay plazo de gracia.
 	go func() {
 		t := time.NewTicker(s.termPing)
 		defer t.Stop()
 		for {
 			select {
-			case <-done:
+			case <-att.gone:
 				return
 			case <-t.C:
 				pctx, c := context.WithTimeout(ctx, 10*time.Second)
 				err := ws.Ping(pctx)
 				c()
 				if err != nil {
-					finish("ping")
+					ts.detach(att, "ping")
 					return
 				}
 				// Latido visible para el navegador: si deja de llegar, la página
 				// sabe que el canal murió aunque el sistema no lo haya avisado.
-				sendCtrl(ctrlMsg{Type: "hb"})
+				att.ctrl(ctrlMsg{Type: "hb"})
 			}
 		}
 	}()
 
-	<-done
-	ws.Close(websocket.StatusNormalClosure, reason)
+	<-att.gone
+	ws.Close(websocket.StatusNormalClosure, att.why())
 }
 
-// wsWriter envía la salida del shell como mensajes binarios.
-type wsWriter struct {
-	ctx   context.Context
-	ws    *websocket.Conn
-	touch func() // marca actividad: la salida del programa también cuenta
-}
-
-func (w wsWriter) Write(p []byte) (int, error) {
-	w.touch()
-	ctx, cancel := context.WithTimeout(w.ctx, 10*time.Second)
-	defer cancel()
-	if err := w.ws.Write(ctx, websocket.MessageBinary, p); err != nil {
-		return 0, err
+// terminalSessions lista los terminales del cliente (JSON para la página).
+func (s *Server) terminalSessions(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		http.Error(w, "cliente inválido", http.StatusNotFound)
+		return
 	}
-	return len(p), nil
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(s.termList(id))
 }
 
-var _ = strconv.Itoa
+// terminalSessionClose cierra un terminal por su número.
+func (s *Server) terminalSessionClose(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	slot, err := strconv.Atoi(r.PathValue("slot"))
+	if !ok || err != nil {
+		http.Error(w, "terminal inválido", http.StatusNotFound)
+		return
+	}
+	s.terms.mu.Lock()
+	t := s.terms.bySlot(id, slot)
+	s.terms.mu.Unlock()
+	if t == nil {
+		http.Error(w, "ese terminal ya no existe", http.StatusNotFound)
+		return
+	}
+	s.log.Info("terminal cerrado desde la lista", "client", id, "terminal", slot, "admin", remoteIP(r))
+	t.end("closed", "")
+	w.WriteHeader(http.StatusNoContent)
+}

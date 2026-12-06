@@ -44,6 +44,8 @@
 # idle_minutes = 15                      # una conexión SSH sin uso se cierra a los N minutos (0 = nunca)
 # terminal_idle_minutes = 30             # un terminal sin actividad (teclas ni salida) se cierra a los N minutos (0 = sin límite).
 #                                        # En la página del terminal se puede quitar o poner el límite por sesión.
+# terminal_detached_minutes = 240        # si la página del terminal se desconecta (pestaña dormida, cambio de página,
+#                                        # corte de red), la sesión sigue viva N minutos y se reengancha al volver (0 = termina con el canal).
 
 [sync]
 # Carpeta compartida con el host, montada en Macgtw (en VirtualBox: una Carpeta

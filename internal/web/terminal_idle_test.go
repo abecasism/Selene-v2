@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,6 +25,8 @@ type termSession struct {
 	out   chan string // salida binaria y mensajes de control (prefijo "ctrl:")
 	dead  chan struct{}
 	err   error // por qué terminó la lectura (motivo de cierre)
+	mu    sync.Mutex
+	all   strings.Builder // todo lo recibido, para comprobar mensajes de control
 	start time.Time
 }
 
@@ -53,6 +56,9 @@ func openTerm(t *testing.T, e *env, id int64, start map[string]any) *termSession
 				s.err = err
 				return
 			}
+			s.mu.Lock()
+			s.all.Write(data)
+			s.mu.Unlock()
 			if typ == websocket.MessageText {
 				s.out <- "ctrl:" + string(data)
 			} else {
@@ -62,6 +68,12 @@ func openTerm(t *testing.T, e *env, id int64, start map[string]any) *termSession
 	}()
 	s.waitFor("bienvenido", 3*time.Second)
 	return s
+}
+
+func (s *termSession) everything() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.all.String()
 }
 
 func (s *termSession) send(in string) { s.c.Write(s.ctx, websocket.MessageBinary, []byte(in)) }
@@ -205,6 +217,7 @@ func TestTerminalPageReflectsConfig(t *testing.T) {
 		"sin límite por defecto (0)": {0, true, `data-minutes="30"`}, // al quitar la casilla rige el respaldo de 30
 	} {
 		e, id := idleEnv(t, c.idle)
+		e.srv.termDetach = 0
 		body := e.do("GET", "/clients/"+itoa(id)+"/terminal", nil, nil).Body.String()
 		if got := strings.Contains(body, `id="unlimited" checked`); got != c.checked {
 			t.Errorf("%s: casilla marcada=%v, esperaba %v", name, got, c.checked)

@@ -121,6 +121,7 @@ Hay que editarlo en estos casos:
 | Carpeta compartida con el host | `[sync] host_dir = "/mnt/host"` (ver la sección 10) |
 | Conservar el registro más de 30 días | `[log] retention_days = 90` |
 | Sesiones de terminal sin límite por defecto | `[ssh] terminal_idle_minutes = 0` |
+| Cuánto sobrevive una sesión de terminal sin página conectada (pestaña dormida, cambio de página, corte de red); 0 = termina con el canal | `[ssh] terminal_detached_minutes = 240` |
 
 El archivo comentado explica cada clave. Una clave desconocida es un error (un typo en una opción de seguridad no debe pasar en silencio). Después de cambiar la red o el DHCP, vuelve a ejecutar `./install.sh` para regenerar `dnsmasq`, y reinicia los servicios.
 

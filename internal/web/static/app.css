@@ -119,3 +119,10 @@ body:has(#term) .flash { margin: 0; }
 .term-help { position: relative; }
 .term-help summary { cursor: pointer; color: var(--muted); list-style: none; padding: .15rem .6rem; border: 1px solid var(--line); border-radius: 6px; }
 .term-help .popover { position: absolute; right: 0; top: calc(100% + .3rem); z-index: 30; width: min(480px, 90vw); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: .4rem 1rem; box-shadow: 0 8px 30px rgba(0, 0, 0, .4); }
+
+/* lista de terminales del cliente (menú «Sesiones» de la página del terminal) */
+.sess-list { display: flex; flex-direction: column; gap: .35rem; }
+.sess-row { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; padding: .3rem .1rem; border-top: 1px solid var(--line); }
+.sess-row:first-child { border-top: 0; }
+.sess-row .grow { flex: 1; min-width: 12rem; }
+.sess-row button { padding: .1rem .5rem; font-size: .8rem; }

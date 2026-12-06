@@ -173,6 +173,18 @@ func TestSSHIdleSettings(t *testing.T) {
 			t.Errorf("%s: debe rechazarse", name)
 		}
 	}
+	if d.SSH.TerminalDetachedMinutes != 240 {
+		t.Errorf("las sesiones de terminal sobreviven 4 h por defecto: %d", d.SSH.TerminalDetachedMinutes)
+	}
+	for body, ok := range map[string]bool{
+		"[ssh]\nterminal_detached_minutes = 0\n":   true, // sin reenganche
+		"[ssh]\nterminal_detached_minutes = 720\n": true,
+		"[ssh]\nterminal_detached_minutes = -1\n":  false,
+	} {
+		if _, err := Load(write(t, body), false); (err == nil) != ok {
+			t.Errorf("%q: err=%v, esperaba ok=%v", body, err, ok)
+		}
+	}
 	c, _ := Load(write(t, "[ssh]\nterminal_idle_minutes = 0\n"), false)
 	if c.SSH.TerminalIdleMinutes != 0 || c.SSH.IdleMinutes != 15 {
 		t.Errorf("0 explícito debe conservarse sin tocar lo demás: %+v", c.SSH)

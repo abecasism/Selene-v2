@@ -45,10 +45,15 @@ type Server struct {
 	termIdle time.Duration
 	// termPing: cada cuánto se comprueba el canal del terminal y se manda el latido.
 	termPing time.Duration
+	// termDetach: cuánto sigue viva una sesión de terminal sin página conectada
+	// (0 = termina con el canal). terms: las sesiones vivas.
+	termDetach time.Duration
+	terms      termRegistry
 }
 
 // Close cancela las sincronizaciones en curso y libera las conexiones SSH.
 func (s *Server) Close() {
+	s.terms.closeAll()
 	s.syncs.cancelAll()
 	s.ssh.Shutdown()
 }
@@ -69,6 +74,7 @@ func New(st *store.Store, cfg config.Config, log *slog.Logger) (*Server, error) 
 	s.ssh, s.pending, s.syncs = mgr, newPending(), newSyncState()
 	s.termIdle = time.Duration(cfg.SSH.TerminalIdleMinutes) * time.Minute
 	s.termPing = 30 * time.Second
+	s.termDetach = time.Duration(cfg.SSH.TerminalDetachedMinutes) * time.Minute
 	if n, err := st.FailStaleRuns(time.Now()); err == nil && n > 0 {
 		log.Warn("sincronizaciones interrumpidas por un reinicio", "n", n)
 	}
@@ -153,6 +159,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /clients/{id}/ssh/forget", s.require(s.sshForget))
 	mux.HandleFunc("GET /clients/{id}/terminal", s.require(s.terminal))
 	mux.HandleFunc("GET /clients/{id}/terminal/ws", s.require(s.terminalWS))
+	mux.HandleFunc("GET /clients/{id}/terminal/sessions", s.require(s.terminalSessions))
+	mux.HandleFunc("POST /clients/{id}/terminal/sessions/{slot}/close", s.require(s.terminalSessionClose))
 	mux.HandleFunc("GET /clients/{id}/files", s.require(s.files))
 	mux.HandleFunc("GET /clients/{id}/files/download", s.require(s.fileDownload))
 	mux.HandleFunc("GET /clients/{id}/files/zip", s.require(s.fileZip))

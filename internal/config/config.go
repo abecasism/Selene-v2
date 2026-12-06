@@ -56,6 +56,11 @@ type SSH struct {
 	// defecto; en la página del terminal se puede activar o quitar el límite
 	// para esa sesión.
 	TerminalIdleMinutes int `toml:"terminal_idle_minutes"`
+	// TerminalDetachedMinutes: si la página del terminal se desconecta (pestaña
+	// dormida por el navegador, cambio a otra página, corte de red), la sesión
+	// sigue viva este tiempo y se reengancha al volver, con la salida que se
+	// perdió. 0 = la sesión termina con el canal.
+	TerminalDetachedMinutes int `toml:"terminal_detached_minutes"`
 }
 
 type Web struct {
@@ -120,7 +125,7 @@ func Default() Config {
 		DNS:   DNS{Upstream: []string{"10.0.2.3:53"}},
 		Log:   Log{RetentionDays: 30},
 		Web:   Web{Listen: ":8443", TLSDir: "/var/lib/selene/tls", MaxUploadMB: 512, MaxZipMB: 4096, Auth: true},
-		SSH:   SSH{Dir: "/var/lib/selene/ssh", IdleMinutes: 15, TerminalIdleMinutes: 30},
+		SSH:   SSH{Dir: "/var/lib/selene/ssh", IdleMinutes: 15, TerminalIdleMinutes: 30, TerminalDetachedMinutes: 240},
 		Sync:  Sync{StrictNames: true},
 	}
 }
@@ -246,8 +251,8 @@ func (c Config) Validate() error {
 			return fmt.Errorf("web.allowed_hosts: nombre de host inválido %q (sin puerto ni barras)", h)
 		}
 	}
-	if c.SSH.IdleMinutes < 0 || c.SSH.TerminalIdleMinutes < 0 || c.SSH.Dir == "" {
-		return errors.New("ssh.dir es obligatorio; idle_minutes y terminal_idle_minutes deben ser >= 0 (0 = sin límite)")
+	if c.SSH.IdleMinutes < 0 || c.SSH.TerminalIdleMinutes < 0 || c.SSH.TerminalDetachedMinutes < 0 || c.SSH.Dir == "" {
+		return errors.New("ssh.dir es obligatorio; idle_minutes, terminal_idle_minutes y terminal_detached_minutes deben ser >= 0")
 	}
 	if c.Sync.HostDir != "" && !filepath.IsAbs(c.Sync.HostDir) {
 		return errors.New("sync.host_dir debe ser una ruta absoluta")

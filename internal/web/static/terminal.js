@@ -20,12 +20,29 @@
   const note = document.getElementById('idle-note');
   let ws = null;
   let lastRx = 0, watchdog = null;
+  // Cada pestaña tiene su sesión: el identificador vive en sessionStorage, así
+  // que recargar o volver desde otra página reengancha la misma sesión, y una
+  // pestaña nueva abre otra.
+  const detached = Number(el.dataset.detached || 0) > 0;
+  const skey = 'selene-term-' + el.dataset.ws;
+  let sid = sessionStorage.getItem(skey);
+  if (!sid) {
+    sid = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+    sessionStorage.setItem(skey, sid);
+  }
+  let hadSession = sessionStorage.getItem(skey + '-used') === '1';
+  let retries = 0, retryTimer = null;
+  let slot = 0, take = 0; // take: terminal que se pide retomar desde la lista
+  const slotLabel = document.getElementById('slot');
   const baseTitle = document.title;
   const REASONS = {
     idle: 'cerrada por inactividad',
     ping: 'conexión perdida con el navegador',
     ssh: 'conexión SSH con el cliente perdida',
     silence: 'sin respuesta del servidor',
+    taken: 'sesión abierta en otra pestaña',
+    closed: 'terminal cerrado desde la lista de sesiones',
+    shutdown: 'Selene se reinició',
     nossh: 'sin conexión SSH: vuelve a conectar desde «Conexión»',
   };
 
@@ -50,6 +67,15 @@
   // La sesión ya no responde: se dice por qué, en la barra y en el terminal, y
   // se destaca el botón para reconectar.
   function lost(why) {
+    // Con sesiones que sobreviven, un corte del canal no pierde nada: se
+    // reengancha solo (unos pocos intentos, con espera creciente).
+    if (detached && (why === 'ping' || why === 'silence') && retries < 6) {
+      retries++;
+      setStatus('reconectando…', 'pending');
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => { term.reset(); connect(); }, Math.min(500 * retries * retries, 15000));
+      return;
+    }
     const text = REASONS[why] || 'desconectado';
     setStatus(text, 'block');
     term.write('\r\n\x1b[31m[' + text + ': pulsa Reconectar]\x1b[0m\r\n');
@@ -68,7 +94,8 @@
     ws.binaryType = 'arraybuffer';
     ws.onopen = () => {
       opened = true;
-      ws.send(JSON.stringify({ type: 'start', cols: term.cols, rows: term.rows, unlimited: unlimited.checked }));
+      ws.send(JSON.stringify({ type: 'start', cols: term.cols, rows: term.rows, unlimited: unlimited.checked, session: sid, take }));
+      take = 0;
       setStatus('conectado', 'enabled');
       term.focus();
       // El servidor manda un latido cada 30 s. Si pasa mucho sin recibir nada,
@@ -89,6 +116,16 @@
       let m; try { m = JSON.parse(ev.data); } catch { return; }
       if (m.type === 'exit') setStatus('sesión terminada', 'disabled');
       if (m.type === 'hb') return;
+      if (m.type === 'attached') {
+        retries = 0;
+        if (m.sid && m.sid !== sid) { sid = m.sid; sessionStorage.setItem(skey, sid); } // retomó otro terminal
+        if (typeof m.unlimited === 'boolean') { unlimited.checked = m.unlimited; showIdleNote(); } // el estado es de la sesión
+        if (m.slot) { slot = m.slot; slotLabel.textContent = ' ' + slot; }
+        if (m.resumed) term.reset(); // el servidor reenvía la salida guardada
+        else if (hadSession) term.write('\x1b[33m[la sesión anterior ya no existe (terminó o venció): se abrió una nueva]\x1b[0m\r\n');
+        hadSession = true;
+        sessionStorage.setItem(skey + '-used', '1');
+      }
       if (m.type === 'error') term.write('\r\n\x1b[31m' + m.msg + '\x1b[0m\r\n');
     };
     const mine = ws;
@@ -110,6 +147,47 @@
     if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'resize', cols, rows }));
   });
   new ResizeObserver(() => fit.fit()).observe(el);
-  reconnect.addEventListener('click', () => { term.reset(); connect(); });
+  reconnect.addEventListener('click', () => { retries = 0; term.reset(); connect(); });
+
+  // Lista de terminales del cliente: retomar uno (p. ej. de una pestaña que se cerró) o cerrarlo.
+  const sessions = document.getElementById('sessions');
+  const list = document.getElementById('sessions-list');
+  const ago = (ms) => { const s = Math.max(0, Math.round((Date.now() - ms) / 1000)); return s < 60 ? 'hace ' + s + ' s' : s < 3600 ? 'hace ' + Math.round(s / 60) + ' min' : 'hace ' + (s / 3600).toFixed(1) + ' h'; };
+  const left = (s) => s < 60 ? s + ' s' : s < 3600 ? Math.round(s / 60) + ' min' : (s / 3600).toFixed(1) + ' h';
+  async function refreshSessions() {
+    if (!list) return;
+    let items;
+    try { items = await (await fetch(el.dataset.base + '/sessions', { cache: 'no-store' })).json(); } catch { list.textContent = 'No se pudo leer la lista.'; return; }
+    list.replaceChildren();
+    if (!items.length) { list.textContent = 'No hay terminales abiertos.'; return; }
+    for (const it of items) {
+      const row = document.createElement('div'); row.className = 'sess-row';
+      const info = document.createElement('div'); info.className = 'grow';
+      const title = document.createElement('b'); title.textContent = 'Terminal ' + it.slot + (it.slot === slot ? ' (esta pestaña)' : '');
+      const meta = document.createElement('div'); meta.className = 'muted';
+      meta.textContent = 'abierto ' + ago(it.started) + ', actividad ' + ago(it.last) + ', ' + (it.attached ? 'con una pestaña conectada' : 'sin pestaña, vence en ' + left(it.expires_in));
+      info.append(title, meta); row.append(info);
+      if (it.slot !== slot) {
+        const take1 = document.createElement('button'); take1.type = 'button'; take1.textContent = 'Retomar';
+        take1.title = 'Conectar esta pestaña a ese terminal' + (it.attached ? ' (la otra pestaña se desconectará)' : '');
+        take1.addEventListener('click', () => {
+          sessions.open = false; retries = 0; take = it.slot; term.reset();
+          if (ws && ws.readyState <= 1) { const old = ws; ws = null; stopWatchdog(); old.close(); } // este terminal sigue vivo en el servidor
+          connect();
+        });
+        row.append(take1);
+      }
+      const close1 = document.createElement('button'); close1.type = 'button'; close1.className = 'danger'; close1.textContent = 'Cerrar';
+      close1.title = 'Termina ese terminal y lo que corra en él';
+      close1.addEventListener('click', async () => {
+        if (!confirm('¿Cerrar el terminal ' + it.slot + '? Lo que corra en él terminará.')) return;
+        await fetch(el.dataset.base + '/sessions/' + it.slot + '/close', { method: 'POST', headers: { 'X-CSRF-Token': el.dataset.csrf } });
+        refreshSessions();
+      });
+      row.append(close1);
+      list.append(row);
+    }
+  }
+  if (sessions) sessions.addEventListener('toggle', () => { if (sessions.open) refreshSessions(); });
   connect();
 })();

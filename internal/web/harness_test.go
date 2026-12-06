@@ -31,6 +31,9 @@ func TestHarnessTerminalLayout(t *testing.T) {
 	}
 	e := newNoAuth(t)
 	e.session()
+	if ms, _ := strconv.Atoi(os.Getenv("SELENE_HARNESS_PING_MS")); ms > 0 {
+		e.srv.termPing = time.Duration(ms) * time.Millisecond // latido más rápido para probar cortes
+	}
 	srv := sshxtest.New(t, "pw")
 	id := e.connected(srv)
 	mux := http.NewServeMux()

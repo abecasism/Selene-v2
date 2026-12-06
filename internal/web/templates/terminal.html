@@ -1,25 +1,33 @@
 {{define "head"}}<link rel="stylesheet" href="/static/xterm.css">{{end}}
 {{define "content"}}
 <div class="term-bar">
-  <a href="/clients/{{.Client.ID}}" title="Volver al cliente">{{clientName .Client}}</a><span class="muted">›</span><strong>Terminal</strong>
+  <a href="/clients/{{.Client.ID}}" title="Volver al cliente">{{clientName .Client}}</a><span class="muted">›</span><strong>Terminal<span id="slot"></span></strong>
   <span class="muted"><b>{{.User}}</b>@{{.Addr}}</span>
   <span id="status" class="pill pending" role="status">conectando…</span>
   <button id="reconnect" type="button" hidden>Reconectar</button>
   <label class="inline"><input type="checkbox" id="unlimited"{{if .Unlimited}} checked{{end}}> Sin límite de inactividad</label>
   <span id="idle-note" class="muted" data-minutes="{{.IdleMinutes}}"></span>
   <span class="spacer"></span>
+  {{if .DetachedMinutes}}<details class="term-help" id="sessions">
+    <summary>Sesiones</summary>
+    <div class="popover">
+      <p class="muted">Los terminales de este cliente. Cada pestaña usa uno; si cerraste una pestaña, su terminal sigue aquí hasta que venza o lo cierres.</p>
+      <div id="sessions-list" class="sess-list"></div>
+    </div>
+  </details>{{end}}
   <details class="term-help">
     <summary>Ayuda</summary>
     <div class="popover">
       <p>«Inactividad» es no teclear <b>y</b> que el programa no imprima nada: un build o un entrenamiento que va escribiendo logs no cuenta como inactivo. Puedes activar o quitar el límite con la sesión abierta.</p>
-      <p><b>Si cierras o recargas esta pestaña, la sesión termina</b> y lo que corra en ella recibe SIGHUP: para trabajos largos que deban sobrevivir, lánzalos con <code>tmux</code>, <code>screen</code> o <code>nohup</code>.</p>
+      {{if .DetachedMinutes}}<p>Si esta página se desconecta (el navegador duerme la pestaña, cambias a Archivos, se corta la red o la recargas), <b>la sesión sigue viva hasta {{.DetachedMinutes}} min</b> y se reengancha sola al volver, con la salida que se perdió. Una pestaña nueva abre otro terminal (hasta 8 por cliente). Si cierras la pestaña, su terminal sigue vivo hasta ese plazo: lo retomas o lo cierras desde «Sesiones».</p>
+      {{else}}<p><b>Si cierras o recargas esta pestaña, la sesión termina</b> y lo que corra en ella recibe SIGHUP: para trabajos largos que deban sobrevivir, lánzalos con <code>tmux</code>, <code>screen</code> o <code>nohup</code>.</p>{{end}}
       <p>El portapapeles funciona con Ctrl+Shift+C / Ctrl+Shift+V.</p>
     </div>
   </details>
   <a class="btn" href="/clients/{{.Client.ID}}/files">Archivos</a>
   <a class="btn" href="/clients/{{.Client.ID}}/ssh">Conexión</a>
 </div>
-<div id="term" class="term" data-ws="/clients/{{.Client.ID}}/terminal/ws"></div>
+<div id="term" class="term" data-ws="/clients/{{.Client.ID}}/terminal/ws" data-detached="{{.DetachedMinutes}}" data-csrf="{{.CSRF}}" data-base="/clients/{{.Client.ID}}/terminal"></div>
 <script src="/static/xterm.js"></script>
 <script src="/static/xterm-addon-fit.js"></script>
 <script src="/static/terminal.js"></script>
