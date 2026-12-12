@@ -26,6 +26,11 @@ main { max-width: 1200px; margin: 0 auto; padding: 1rem; }
 .top nav a.on, .top nav a:hover { background: var(--grey-bg); color: var(--fg); }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 1rem; margin: 1rem 0; }
 .narrow { max-width: 380px; margin: 4rem auto; }
+.login-logo { display: block; width: 260px; max-width: 100%; height: auto; margin: .5rem auto 1rem; }
+.login-form { display: flex; flex-direction: column; gap: 1.25rem; }
+.login-form label { display: flex; flex-direction: column; gap: .5rem; }
+.login-form input { width: 100%; padding: .45rem .6rem; }
+.login-form button { padding: .5rem .6rem; }
 .danger-zone { border-color: var(--bad); }
 table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 th, td { text-align: left; padding: .5rem .7rem; border-bottom: 1px solid var(--line); vertical-align: top; }

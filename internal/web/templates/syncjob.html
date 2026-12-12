@@ -64,9 +64,7 @@
   {{if .Changes}}
   <form method="post" action="/sync/{{$.Job.ID}}/run" class="stack run-form">
     <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="token" value="{{.Token}}">
-    {{if .AckDelete}}<label class="inline"><input type="checkbox" name="ack" value="1" required> Entiendo que se borrarán {{.Stats.Delete}} elementos del destino y no se pueden recuperar.</label>{{end}}
-    {{if .NeedWord}}<label>Plan peligroso: escribe <b>BORRAR</b> para confirmar <input name="word" autocomplete="off" required></label>{{end}}
-    <p><button class="{{if .NeedWord}}danger{{else}}primary{{end}}">Ejecutar sincronización</button>
+    <p><button class="{{if .Danger}}danger{{else}}primary{{end}}">Ejecutar sincronización</button>
        <span class="muted">Se ejecuta exactamente este plan; si el contenido cambió, se vuelve a pedir revisión.</span></p>
   </form>
   {{else}}

@@ -344,8 +344,6 @@ type planView struct {
 	Skips     []actionView
 	More      map[string]int // elementos no mostrados por lista
 	Changes   bool
-	AckDelete bool // exige marcar la casilla
-	NeedWord  bool // exige escribir BORRAR
 	Stale     bool // el contenido cambió desde la vista previa anterior
 }
 
@@ -391,8 +389,6 @@ func (s *Server) buildPlanView(tok string, p *syncer.Plan, stale bool) *planView
 			add(&v.Skips, "skip", a)
 		}
 	}
-	v.AckDelete = p.Stats.Delete > 0
-	v.NeedWord = p.Dangerous()
 	return v
 }
 
@@ -519,15 +515,6 @@ func (s *Server) syncRun(w http.ResponseWriter, r *http.Request) {
 		s.renderJobErr(w, r, j, errors.New("La vista previa venció o ya se usó. Genera una nueva."), http.StatusConflict)
 		return
 	}
-	if approved.Stats.Delete > 0 && r.PostFormValue("ack") != "1" {
-		s.renderJobErr(w, r, j, errors.New("Debes marcar la casilla que confirma el borrado en el destino. Genera la vista previa otra vez."), http.StatusUnprocessableEntity)
-		return
-	}
-	if approved.Dangerous() && strings.TrimSpace(r.PostFormValue("word")) != "BORRAR" {
-		s.renderJobErr(w, r, j, errors.New("Este plan es peligroso: debes escribir BORRAR para confirmarlo. Genera la vista previa otra vez."), http.StatusUnprocessableEntity)
-		return
-	}
-
 	src, dst, conns, closeAll, err := s.openBoth(j)
 	if err != nil {
 		s.renderJobErr(w, r, j, err, http.StatusConflict)

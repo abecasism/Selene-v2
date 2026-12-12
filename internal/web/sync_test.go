@@ -195,17 +195,8 @@ func TestSyncClientToHostFullFlow(t *testing.T) {
 		t.Fatalf("la vista previa NO debe modificar nada: %v -> %v", before, after)
 	}
 
-	// sin casilla de confirmación no se borra
+	// con borrados, la vista previa basta: no hay casilla ni palabra
 	w := e.post("/sync/"+itoa(id)+"/run", url.Values{"token": {tok}})
-	if w.Code == http.StatusSeeOther {
-		t.Fatal("con borrados, sin la casilla debe rechazarse")
-	}
-	if readTree(t, e.hostDir)["proyecto/viejo.txt"] != "sobra" {
-		t.Fatal("no debe haber ejecutado")
-	}
-
-	tok, _, _ = e.preview(id) // el token anterior se consumió
-	w = e.post("/sync/"+itoa(id)+"/run", url.Values{"token": {tok}, "ack": {"1"}})
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("run: %d\n%s", w.Code, w.Body)
 	}
@@ -237,7 +228,7 @@ func TestSyncClientToHostFullFlow(t *testing.T) {
 	}
 }
 
-func TestSyncDangerousPlanNeedsTheWord(t *testing.T) {
+func TestSyncDangerousPlanOnlyWarns(t *testing.T) {
 	e := newEnv(t)
 	e.login()
 	srv := sshxtest.New(t, "pw")
@@ -247,20 +238,15 @@ func TestSyncDangerousPlanNeedsTheWord(t *testing.T) {
 	id, _ := e.newJob("peligro", map[string]string{"src_client": itoa(cid), "src_path": cdir, "dst_path": "dest"})
 
 	tok, body, _ := e.preview(id)
-	if !strings.Contains(body, "El origen está vacío") || !strings.Contains(body, "BORRAR") {
-		t.Fatalf("debe advertir y pedir BORRAR:\n%s", body)
+	if !strings.Contains(body, "El origen está vacío") {
+		t.Fatalf("debe advertir que el origen está vacío:\n%s", body)
 	}
-	w := e.post("/sync/"+itoa(id)+"/run", url.Values{"token": {tok}, "ack": {"1"}, "word": {"borrar"}})
-	if w.Code == http.StatusSeeOther {
-		t.Fatal("la palabra debe ser exactamente BORRAR")
+	if strings.Contains(body, "BORRAR") || strings.Contains(body, `name="ack"`) || strings.Contains(body, `name="word"`) {
+		t.Fatalf("no debe pedir casilla ni palabra:\n%s", body)
 	}
-	if len(readTree(t, e.hostDir)) != 2 {
-		t.Fatal("no debe haber borrado")
-	}
-	tok, _, _ = e.preview(id)
-	w = e.post("/sync/"+itoa(id)+"/run", url.Values{"token": {tok}, "ack": {"1"}, "word": {"BORRAR"}})
+	w := e.post("/sync/"+itoa(id)+"/run", url.Values{"token": {tok}})
 	if w.Code != http.StatusSeeOther {
-		t.Fatalf("con la palabra correcta debe ejecutar: %d", w.Code)
+		t.Fatalf("debe ejecutar solo con la vista previa: %d", w.Code)
 	}
 	e.waitRun(runID(t, w.Header().Get("Location")))
 	if len(readTree(t, e.hostDir)) != 0 {
@@ -389,7 +375,7 @@ func TestSyncClientToClientAndReverse(t *testing.T) {
 		t.Fatal(r.Body)
 	}
 	tok, _, _ := e.preview(id)
-	w := e.post("/sync/"+itoa(id)+"/run", url.Values{"token": {tok}, "ack": {"1"}})
+	w := e.post("/sync/"+itoa(id)+"/run", url.Values{"token": {tok}})
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("%d\n%s", w.Code, w.Body)
 	}
@@ -402,7 +388,7 @@ func TestSyncClientToClientAndReverse(t *testing.T) {
 	wfile(t, e.hostDir, "envio/nuevo.txt", "del host")
 	id2, _ := e.newJob("h2c", map[string]string{"src_kind": "host", "src_path": "envio", "dst_kind": "client", "dst_client": itoa(cid), "dst_path": b})
 	tok, _, _ = e.preview(id2)
-	w = e.post("/sync/"+itoa(id2)+"/run", url.Values{"token": {tok}, "ack": {"1"}})
+	w = e.post("/sync/"+itoa(id2)+"/run", url.Values{"token": {tok}})
 	e.waitRun(runID(t, w.Header().Get("Location")))
 	got = readTree(t, b)
 	if len(got) != 1 || got["nuevo.txt"] != "del host" {
@@ -419,7 +405,7 @@ func TestSyncPagesRender(t *testing.T) {
 	wfile(t, e.hostDir, "d/viejo.txt", "x")
 	id, _ := e.newJob("render", map[string]string{"src_client": itoa(cid), "src_path": cdir, "dst_path": "d"})
 	tok, prev, _ := e.preview(id)
-	w := e.post("/sync/"+itoa(id)+"/run", url.Values{"token": {tok}, "ack": {"1"}})
+	w := e.post("/sync/"+itoa(id)+"/run", url.Values{"token": {tok}})
 	rid := runID(t, w.Header().Get("Location"))
 	e.waitRun(rid)
 	for _, p := range []string{"/sync", "/sync/" + itoa(id), "/sync/runs/" + itoa(rid), "/sync/runs/" + itoa(rid) + "/status", "/sync/runs/9999", "/sync/9999"} {
