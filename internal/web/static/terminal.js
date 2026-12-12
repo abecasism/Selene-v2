@@ -142,6 +142,42 @@
     };
   }
 
+  // Portapapeles (la página va por HTTPS, así que navigator.clipboard está disponible).
+  const copyText = (text) => {
+    if (!text) return;
+    navigator.clipboard.writeText(text).catch((e) => console.warn('no se pudo copiar:', e));
+  };
+  // Los programas con selección propia (Claude Code, Copilot CLI...) copian con
+  // OSC 52: ESC ] 52 ; <destino> ; <base64> BEL. Las consultas ("?") se ignoran
+  // a propósito: el programa remoto no debe poder leer el portapapeles.
+  term.parser.registerOscHandler(52, (data) => {
+    const b64 = data.slice(data.indexOf(';') + 1);
+    if (!b64 || b64 === '?' || b64.length > 1400000) return true;
+    try {
+      copyText(new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))));
+    } catch { /* base64 inválido */ }
+    return true;
+  });
+  // Ctrl+Shift+C copia la selección (sin esto el navegador abre el inspector).
+  // Ctrl+Shift+V: xterm no debe mandar ^V al servidor; el pegado lo hace el
+  // evento paste nativo. Ctrl+C no se toca: sigue siendo SIGINT.
+  term.attachCustomKeyEventHandler((ev) => {
+    if (ev.type !== 'keydown' || !ev.ctrlKey || !ev.shiftKey || ev.altKey || ev.metaKey) return true;
+    const k = ev.key.toLowerCase();
+    if (k === 'c') {
+      ev.preventDefault();
+      if (term.hasSelection()) copyText(term.getSelection());
+      return false;
+    }
+    if (k === 'v') return false;
+    return true;
+  });
+  // Al soltar el mouse con una selección hecha (Shift+arrastrar), se copia sola:
+  // los programas que repintan sin parar la pierden enseguida.
+  el.addEventListener('mouseup', () => {
+    setTimeout(() => { if (term.hasSelection()) copyText(term.getSelection()); }, 0);
+  });
+
   term.onData((d) => { if (ws && ws.readyState === 1) ws.send(enc.encode(d)); });
   term.onResize(({ cols, rows }) => {
     if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'resize', cols, rows }));
